@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Quang36Launcher" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF0A0C10</item>
+        <item name="android:statusBarColor">#FF0A0C10</item>
+        <item name="android:navigationBarColor">#FF0A0C10</item>
+    </style>
+
+    <style name="Theme.Quang36Launcher.Game" parent="android:Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">#FF000000</item>
+    </style>
+</resources>

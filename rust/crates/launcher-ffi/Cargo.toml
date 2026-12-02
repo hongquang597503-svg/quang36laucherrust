@@ -1,0 +1,18 @@
+[package]
+name = "launcher-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "JNI / C FFI bridge exposing launcher-core to the Android Kotlin/Compose app"
+
+[lib]
+name = "quang36_launcher_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+launcher-core = { path = "../launcher-core" }
+jni.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
