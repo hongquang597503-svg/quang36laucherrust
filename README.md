@@ -1,8 +1,10 @@
-# quang36laucherrust (v1.0.2)
+# quang36laucherrust (v1.0.3)
 
 **quang36laucherrust** là trình khởi chạy (launcher) **Minecraft: Java Edition** mã nguồn mở (**GPL-3.0**) dành cho Android (`arm64-v8a`), xây dựng với **lõi Rust** và **giao diện tối màn ngang (Landscape Dark UI) Jetpack Compose**, hỗ trợ **Full Pack Mod + Shader** và tự động tối ưu theo chip **Qualcomm Snapdragon** & **MediaTek Dimensity**.
 
-## Tính năng mới ở v1.0.2
+## Tính năng mới ở v1.0.3 & v1.0.2
+
+* **Sửa lỗi tải OpenJDK ARM64 (v1.0.3):** Chuyển sang bản Android ARM64 chuẩn có `libjvm.so` (`jre8` / `jre17` / `jre21` từ `AngelAuraMC/angelauramc-openjdk-build`), hỗ trợ stream trực tiếp xuống đĩa + hiển thị tiến độ MB theo thời gian thực ngay trong màn hình thiết lập.
 
 * **Avatar ứng dụng riêng (Adaptive Icon):** Biểu tượng khối lập phương Emerald kết hợp khung Rust/Cyan trên nền Obsidian tối.
 * **Giao diện màn ngang hoàn chỉnh (`sensorLandscape`):** `NavigationRail` bên trái kèm bố cục 2 cột trên mọi màn hình.

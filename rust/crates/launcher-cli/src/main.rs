@@ -6,6 +6,7 @@ use launcher_core::modrinth::{
     install_modrinth_project, install_mrpack, search_projects, ModrinthInstallRequest,
 };
 use launcher_core::mojang::{fetch_version_manifest, install_vanilla_version};
+use launcher_core::runtime_pack::install_openjdk_arm64;
 use std::env;
 use std::path::PathBuf;
 
@@ -28,6 +29,7 @@ fn print_usage() {
          \tquang36-cli versions [--snapshots]\n\
          \tquang36-cli install-vanilla <version>\n\
          \tquang36-cli install-modpack <modrinth_slug>\n\
+         \tquang36-cli install-jre <jre17|jre8>\n\
          \tquang36-cli instance create <name> <mc_version> [loader] [loader_version]\n\
          \tquang36-cli instance list\n\
          \tquang36-cli instance install-mrpack <instance_id> <path_to_mrpack>\n\
@@ -152,6 +154,21 @@ async fn main() {
                 Ok(out) => println!("{}", serde_json::to_string_pretty(&out).unwrap()),
                 Err(e) => {
                     eprintln!("Install modpack error: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        "install-jre" => {
+            let kind = args.get(1).map(String::as_str).unwrap_or("jre17");
+            let client = build_http_client().expect("http client");
+            match install_openjdk_arm64(&client, &data_dir, kind, |p| {
+                println!("[{}/{}] {}", p.completed, p.total, p.current_item);
+            })
+            .await
+            {
+                Ok(rep) => println!("{}", serde_json::to_string_pretty(&rep).unwrap()),
+                Err(e) => {
+                    eprintln!("Install JRE error: {e}");
                     std::process::exit(1);
                 }
             }

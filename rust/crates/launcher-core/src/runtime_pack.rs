@@ -1,4 +1,4 @@
-use crate::download::{download_single, DownloadProgress, DownloadTask, ExpectedHash};
+use crate::download::{download_single_with_progress, DownloadProgress, DownloadTask, ExpectedHash};
 use crate::error::{LauncherError, Result};
 use crate::modrinth::safe_join;
 use reqwest::Client;
@@ -6,11 +6,15 @@ use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use tar::Archive;
 use zip::ZipArchive;
 
-pub const JRE17_ARM64_URL: &str = "https://github.com/PojavLauncherTeam/android-openjdk-build-multiarch/releases/download/jre17-ca01427/jre17-arm64-20220817-release.tar.xz";
-pub const JRE8_ARM64_URL: &str = "https://github.com/PojavLauncherTeam/android-openjdk-build-multiarch/releases/download/jre8-40df388/jre8-arm64-20220811-release.tar.xz";
+// Verified Android ARM64 builds containing libjvm.so & bin/java (AngelAuraMC/angelauramc-openjdk-build)
+pub const JRE8_ARM64_URL: &str = "https://github.com/AngelAuraMC/angelauramc-openjdk-build/releases/download/download/jre8-android-arm64.tar.xz";
+pub const JRE17_ARM64_URL: &str = "https://github.com/AngelAuraMC/angelauramc-openjdk-build/releases/download/download/jre17-android-arm64.tar.xz";
+pub const JRE21_ARM64_URL: &str = "https://github.com/AngelAuraMC/angelauramc-openjdk-build/releases/download/download/jre21-android-arm64.tar.xz";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuntimeInstallReport {
@@ -21,8 +25,8 @@ pub struct RuntimeInstallReport {
     pub has_native_bridge: bool,
 }
 
-/// Downloads an ARM64 OpenJDK `.tar.xz` bundle from `PojavLauncherTeam/android-openjdk-build-multiarch`
-/// and extracts it safely into `<data_dir>/runtime/jre-arm64`.
+/// Downloads an Android ARM64 OpenJDK `.tar.xz` bundle and extracts it safely into
+/// `<data_dir>/runtime/jre-arm64`, reporting byte-level progress.
 pub async fn install_openjdk_arm64<F>(
     client: &Client,
     data_dir: &Path,
@@ -33,21 +37,27 @@ where
     F: Fn(DownloadProgress) + Send + Sync + 'static,
 {
     let (url, label) = match jre_kind {
-        "jre8" => (JRE8_ARM64_URL, "jre8-arm64.tar.xz"),
-        _ => (JRE17_ARM64_URL, "jre17-arm64.tar.xz"),
+        "jre8" => (JRE8_ARM64_URL, "jre8-android-arm64.tar.xz"),
+        "jre21" => (JRE21_ARM64_URL, "jre21-android-arm64.tar.xz"),
+        _ => (JRE17_ARM64_URL, "jre17-android-arm64.tar.xz"),
     };
 
     let cache_dir = data_dir.join("cache");
     fs::create_dir_all(&cache_dir)?;
     let archive_path = cache_dir.join(label);
 
-    on_progress(DownloadProgress {
-        completed: 1,
-        total: 3,
-        current_item: format!("Đang tải {label}..."),
+    let cb = Arc::new(on_progress);
+    let cb_dl = cb.clone();
+    let last_step = Arc::new(AtomicU64::new(0));
+    let label_owned = label.to_string();
+
+    cb(DownloadProgress {
+        completed: 0,
+        total: 100,
+        current_item: format!("Đang kết nối tải {label}..."),
     });
 
-    download_single(
+    download_single_with_progress(
         client,
         &DownloadTask {
             url: url.to_string(),
@@ -55,12 +65,34 @@ where
             expected_hash: ExpectedHash::None,
             label: label.to_string(),
         },
+        move |downloaded, total| {
+            let pct = (downloaded * 80)
+                .checked_div(total)
+                .map(|p| p.min(80))
+                .unwrap_or(10);
+            let prev = last_step.load(Ordering::Relaxed);
+            if pct >= prev + 2 || (total > 0 && downloaded == total) {
+                last_step.store(pct, Ordering::Relaxed);
+                let mb_done = downloaded as f64 / (1024.0 * 1024.0);
+                let mb_total = total as f64 / (1024.0 * 1024.0);
+                let msg = if total > 0 {
+                    format!("Đang tải {label_owned}: {mb_done:.1} / {mb_total:.1} MB")
+                } else {
+                    format!("Đang tải {label_owned}: {mb_done:.1} MB")
+                };
+                cb_dl(DownloadProgress {
+                    completed: pct as usize,
+                    total: 100,
+                    current_item: msg,
+                });
+            }
+        },
     )
     .await?;
 
-    on_progress(DownloadProgress {
-        completed: 2,
-        total: 3,
+    cb(DownloadProgress {
+        completed: 85,
+        total: 100,
         current_item: format!("Đang giải nén {label}..."),
     });
 
@@ -70,9 +102,17 @@ where
         .await
         .map_err(|e| LauncherError::InvalidManifest(format!("Extract worker failed: {e}")))??;
 
-    on_progress(DownloadProgress {
-        completed: 3,
-        total: 3,
+    let _ = fs::remove_file(&archive_path);
+
+    if !report.has_libjvm {
+        return Err(LauncherError::InvalidManifest(
+            "Gói JRE đã giải nén nhưng không tìm thấy libjvm.so cho Android ARM64.".into(),
+        ));
+    }
+
+    cb(DownloadProgress {
+        completed: 100,
+        total: 100,
         current_item: "Hoàn tất cài đặt OpenJDK ARM64".to_string(),
     });
 
@@ -134,7 +174,13 @@ fn extract_tar_xz_to_jre(archive_path: &Path, data_dir: &Path) -> Result<Runtime
                 if let Some(parent) = target.parent() {
                     fs::create_dir_all(parent)?;
                 }
-                entry.unpack(&target)?;
+                let mut out = File::create(&target)?;
+                std::io::copy(&mut entry, &mut out)?;
+                #[cfg(unix)]
+                if clean_rel.starts_with("bin/") || clean_rel.ends_with(".so") {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = fs::set_permissions(&target, fs::Permissions::from_mode(0o755));
+                }
                 extracted += 1;
             }
         }

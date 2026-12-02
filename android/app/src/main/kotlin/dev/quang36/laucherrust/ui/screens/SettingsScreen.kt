@@ -64,17 +64,23 @@ fun SettingsScreen(
                         modifier = Modifier.horizontalScroll(rememberScrollState())
                     ) {
                         Button(
-                            onClick = { onDownloadJre("jre17") },
+                            onClick = { onDownloadJre("jre21") },
                             enabled = !state.progress.active,
                             colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary, contentColor = ObsidianBg)
                         ) {
-                            Text("Tải JRE 17 ARM64")
+                            Text("Tải JRE 21 (~28MB)")
+                        }
+                        Button(
+                            onClick = { onDownloadJre("jre17") },
+                            enabled = !state.progress.active
+                        ) {
+                            Text("Tải JRE 17 (~26MB)")
                         }
                         OutlinedButton(
                             onClick = { onDownloadJre("jre8") },
                             enabled = !state.progress.active
                         ) {
-                            Text("Tải JRE 8 ARM64")
+                            Text("Tải JRE 8 (~28MB)")
                         }
                     }
                     OutlinedButton(
@@ -85,7 +91,7 @@ fun SettingsScreen(
                         Text("Nhập gói Runtime / Bridge (.tar.xz hoặc .zip)")
                     }
                     Text(
-                        "OpenJDK ARM64 được tải trực tiếp từ kho mã nguồn mở PojavLauncherTeam/android-openjdk-build-multiarch và giải nén bằng lõi Rust (tar + xz) vào bộ nhớ riêng của app.",
+                        "OpenJDK Android ARM64 (có sẵn libjvm.so) được tải từ AngelAuraMC/angelauramc-openjdk-build và giải nén trực tiếp vào bộ nhớ riêng của app.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
