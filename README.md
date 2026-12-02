@@ -53,7 +53,7 @@ cargo run -p launcher-cli -- search "Fabulously Optimized" --type modpack --load
 2. Hoặc build thủ công trên máy tính có Android SDK + NDK + `cargo-ndk`:
    ```bash
    cd rust
-   cargo ndk -t arm64-v8a -p 26 -o ../android/app/src/main/jniLibs build -p launcher-ffi --release
+   cargo ndk -t arm64-v8a --platform 26 -o ../android/app/src/main/jniLibs build -p launcher-ffi --release
    cd ../android
    gradle assembleDebug
    ```
