@@ -42,17 +42,21 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK & Resolve NDK
+      - name: Setup Android SDK & Resolve NDK
         run: |
-          sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
+          SDKMANAGER=$(command -v sdkmanager || ls "${SDK_ROOT}"/cmdline-tools/*/bin/sdkmanager | head -n 1)
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
           if [ -z "${ANDROID_NDK_HOME:-}" ] || [ ! -d "${ANDROID_NDK_HOME}" ]; then
-            NDK_PKG=$(sdkmanager --list 2>/dev/null | awk '/^[[:space:]]*ndk;/{print $1}' | sort -V | tail -n 1)
+            NDK_PKG=$("$SDKMANAGER" --list 2>/dev/null | awk '/^[[:space:]]*ndk;/{print $1}' | sort -V | tail -n 1)
             echo "Installing $NDK_PKG"
-            sdkmanager --install "$NDK_PKG"
+            "$SDKMANAGER" --install "$NDK_PKG"
             NDK_VER=${NDK_PKG#ndk;}
-            echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VER}" >> "$GITHUB_ENV"
+            echo "ANDROID_NDK_HOME=${SDK_ROOT}/ndk/${NDK_VER}" >> "$GITHUB_ENV"
           else
             echo "Using preinstalled ANDROID_NDK_HOME=${ANDROID_NDK_HOME}"
           fi
