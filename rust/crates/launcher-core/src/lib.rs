@@ -3,9 +3,11 @@ pub mod chip_detect;
 pub mod curseforge;
 pub mod download;
 pub mod error;
+pub mod fabric;
 pub mod instance;
 pub mod modrinth;
 pub mod mojang;
+pub mod runtime_pack;
 
 use reqwest::Client;
 use std::time::Duration;

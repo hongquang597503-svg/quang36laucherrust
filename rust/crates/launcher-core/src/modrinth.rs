@@ -449,6 +449,124 @@ where
     })
 }
 
+/// Installs a full Fabric optimization mod stack (Sodium, Lithium, FerriteCore, ImmediatelyFast,
+/// EntityCulling, Iris Shaders, ModMenu) plus a shader pack into an instance.
+pub async fn install_full_perf_and_shader_pack<F>(
+    client: &Client,
+    data_dir: &Path,
+    target_instance_id: Option<&str>,
+    mc_version: &str,
+    shader_slug: &str,
+    on_progress: F,
+) -> Result<ProjectInstallOutcome>
+where
+    F: Fn(DownloadProgress) + Send + Sync + 'static,
+{
+    let mgr = InstanceManager::new(data_dir);
+    let mut cfg = if let Some(id) = target_instance_id.filter(|s| !s.trim().is_empty()) {
+        mgr.load_instance(id)?
+    } else {
+        mgr.create_instance(&format!("Full Pack + Shader {mc_version}"), mc_version, "fabric", "")?
+    };
+
+    on_progress(DownloadProgress {
+        completed: 1,
+        total: 10,
+        current_item: format!("Cài Fabric Loader cho {}...", cfg.minecraft_version),
+    });
+
+    let fabric_rep = crate::fabric::install_fabric_profile(
+        client,
+        &mgr.shared_game_dir(),
+        &cfg.minecraft_version,
+        if cfg.loader == "fabric" && !cfg.loader_version.is_empty() {
+            Some(cfg.loader_version.as_str())
+        } else {
+            None
+        },
+        |_| {},
+    )
+    .await?;
+
+    cfg.loader = "fabric".into();
+    cfg.loader_version = fabric_rep.loader_version;
+    mgr.save_instance(&cfg)?;
+
+    let perf_mods = [
+        "fabric-api",
+        "sodium",
+        "lithium",
+        "ferritecore",
+        "immediatelyfast",
+        "entityculling",
+        "iris",
+        "modmenu",
+    ];
+
+    let total_steps = perf_mods.len() + 2;
+    let mut installed = 0usize;
+
+    for (idx, slug) in perf_mods.iter().enumerate() {
+        on_progress(DownloadProgress {
+            completed: idx + 2,
+            total: total_steps,
+            current_item: format!("Cài mod {slug}..."),
+        });
+
+        let res = install_modrinth_project(
+            client,
+            ModrinthInstallRequest {
+                data_dir,
+                project_id_or_slug: slug,
+                project_type: "mod",
+                target_instance_id: Some(&cfg.id),
+                loader: Some("fabric"),
+                mc_version: Some(&cfg.minecraft_version),
+            },
+            |_| {},
+        )
+        .await;
+
+        if res.is_ok() {
+            installed += 1;
+        }
+    }
+
+    if !shader_slug.trim().is_empty() {
+        on_progress(DownloadProgress {
+            completed: total_steps,
+            total: total_steps,
+            current_item: format!("Cài shader {shader_slug}..."),
+        });
+        let shader_res = install_modrinth_project(
+            client,
+            ModrinthInstallRequest {
+                data_dir,
+                project_id_or_slug: shader_slug,
+                project_type: "shader",
+                target_instance_id: Some(&cfg.id),
+                loader: None,
+                mc_version: Some(&cfg.minecraft_version),
+            },
+            |_| {},
+        )
+        .await;
+        if shader_res.is_ok() {
+            installed += 1;
+        }
+    }
+
+    Ok(ProjectInstallOutcome {
+        project_type: "full_pack_shader".into(),
+        instance: cfg.clone(),
+        installed_files: installed,
+        summary: format!(
+            "Đã cài Full Pack ({installed} gói: Fabric {} + Sodium/Iris + Shader) cho '{}'",
+            cfg.loader_version, cfg.name
+        ),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

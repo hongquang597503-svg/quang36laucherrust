@@ -1,7 +1,8 @@
 use crate::auth::AccountProfile;
 use crate::chip_detect::{OptimizationProfile, RendererBackend};
 use crate::error::{LauncherError, Result};
-use crate::mojang::{collect_classpath, VersionDetail};
+use crate::fabric::FabricProfileJson;
+use crate::mojang::{collect_classpath, maven_coord_to_path, VersionDetail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -201,6 +202,48 @@ impl InstanceManager {
         })
     }
 
+    pub fn list_packs(&self, instance_id: &str, subdir: &str) -> Result<Vec<ModEntry>> {
+        if subdir != "shaderpacks" && subdir != "resourcepacks" {
+            return Err(LauncherError::InvalidManifest("Thư mục pack không hợp lệ.".into()));
+        }
+        let dir = self.instance_dir(instance_id).join(subdir);
+        if !dir.exists() {
+            return Ok(Vec::new());
+        }
+        let mut packs = Vec::new();
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let filename = entry.file_name().to_string_lossy().to_string();
+            if filename.starts_with('.') {
+                continue;
+            }
+            let size_bytes = entry.metadata()?.len();
+            packs.push(ModEntry {
+                filename,
+                enabled: true,
+                size_bytes,
+            });
+        }
+        packs.sort_by(|a, b| a.filename.cmp(&b.filename));
+        Ok(packs)
+    }
+
+    pub fn delete_pack(&self, instance_id: &str, subdir: &str, filename: &str) -> Result<()> {
+        if subdir != "shaderpacks" && subdir != "resourcepacks" && subdir != "mods" {
+            return Err(LauncherError::InvalidManifest("Thư mục không hợp lệ.".into()));
+        }
+        if filename.contains('/') || filename.contains('\\') || filename.contains("..") {
+            return Err(LauncherError::InvalidManifest("Tên file không hợp lệ.".into()));
+        }
+        let path = self.instance_dir(instance_id).join(subdir).join(filename);
+        if path.is_file() {
+            fs::remove_file(path)?;
+        } else if path.is_dir() {
+            fs::remove_dir_all(path)?;
+        }
+        Ok(())
+    }
+
     /// Builds complete JVM arguments, classpath, game args, and chip-optimized environment variables.
     pub fn build_launch_spec(
         &self,
@@ -217,7 +260,7 @@ impl InstanceManager {
             .join(&cfg.minecraft_version)
             .join(format!("{}.json", cfg.minecraft_version));
 
-        let (main_class, classpath, asset_index_id, java_major) = if version_json_path.exists() {
+        let (mut main_class, mut classpath, asset_index_id, java_major) = if version_json_path.exists() {
             let detail: VersionDetail =
                 serde_json::from_str(&fs::read_to_string(&version_json_path)?)?;
             let cp = collect_classpath(&shared_dir, &detail)
@@ -243,6 +286,35 @@ impl InstanceManager {
             )
         };
 
+        let mut extra_loader_jvm = Vec::new();
+        if cfg.loader == "fabric" && !cfg.loader_version.is_empty() {
+            let fabric_id = format!("fabric-loader-{}-{}", cfg.loader_version, cfg.minecraft_version);
+            let fabric_json_path = shared_dir
+                .join("versions")
+                .join(&fabric_id)
+                .join(format!("{fabric_id}.json"));
+            if fabric_json_path.exists() {
+                if let Ok(raw) = fs::read_to_string(&fabric_json_path) {
+                    if let Ok(fprof) = serde_json::from_str::<FabricProfileJson>(&raw) {
+                        main_class = fprof.main_class;
+                        let libs_dir = shared_dir.join("libraries");
+                        let mut fabric_cp: Vec<String> = fprof
+                            .libraries
+                            .iter()
+                            .map(|l| libs_dir.join(maven_coord_to_path(&l.name)).display().to_string())
+                            .collect();
+                        fabric_cp.extend(classpath);
+                        classpath = fabric_cp;
+                        if let Some(args) = fprof.arguments {
+                            if let Some(jvm) = args.jvm {
+                                extra_loader_jvm.extend(jvm);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         let renderer = cfg.renderer_override.unwrap_or(profile.recommended_renderer);
         let use_turnip = renderer == RendererBackend::TurnipZink && profile.use_custom_turnip_driver;
 
@@ -252,6 +324,7 @@ impl InstanceManager {
             jvm_args.push(format!("-Xmx{xmx}M"));
         }
         jvm_args.push(format!("-Dorg.lwjgl.opengl.libname={}", renderer.id()));
+        jvm_args.extend(extra_loader_jvm);
         jvm_args.extend(cfg.extra_jvm_args.clone());
 
         let mut env_vars = BTreeMap::new();

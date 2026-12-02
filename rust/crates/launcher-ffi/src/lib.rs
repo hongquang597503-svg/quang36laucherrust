@@ -4,11 +4,14 @@ use jni::{JNIEnv, JavaVM};
 use launcher_core::auth::{create_offline_profile, AccountKind, AccountProfile};
 use launcher_core::build_http_client;
 use launcher_core::chip_detect::{analyze_snapshot, detect_host_snapshot, HardwareSnapshot};
+use launcher_core::fabric::install_fabric_profile;
 use launcher_core::instance::InstanceManager;
 use launcher_core::modrinth::{
-    install_modrinth_project, install_mrpack, search_projects, ModrinthInstallRequest,
+    install_full_perf_and_shader_pack, install_modrinth_project, install_mrpack, search_projects,
+    ModrinthInstallRequest,
 };
 use launcher_core::mojang::{fetch_version_manifest, install_vanilla_version};
+use launcher_core::runtime_pack::{import_runtime_archive, install_openjdk_arm64};
 use serde::Serialize;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
@@ -466,5 +469,150 @@ pub extern "system" fn Java_dev_quang36_laucherrust_bridge_RustBridge_nativeBuil
             .build_launch_spec(&inst, &profile, &account)
             .map_err(|e| e.to_string())?;
         Ok(ok_json(spec))
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_quang36_laucherrust_bridge_RustBridge_nativeInstallFabric(
+    mut env: JNIEnv,
+    _class: JClass,
+    data_dir: JString,
+    mc_version: JString,
+    loader_version: JString,
+    callback: JObject,
+) -> jstring {
+    guarded_json(&mut env, |env| {
+        let dir = get_str(env, &data_dir)?;
+        let mc = get_str(env, &mc_version)?;
+        let ldr = get_str(env, &loader_version)?;
+        let notifier = make_progress_notifier(env, callback, "fabric")?;
+        let client = build_http_client().map_err(|e| e.to_string())?;
+        let mgr = InstanceManager::new(dir);
+        let ldr_opt = if ldr.trim().is_empty() {
+            None
+        } else {
+            Some(ldr.as_str())
+        };
+        let rep = runtime()
+            .block_on(install_fabric_profile(
+                &client,
+                &mgr.shared_game_dir(),
+                &mc,
+                ldr_opt,
+                notifier,
+            ))
+            .map_err(|e| e.to_string())?;
+        Ok(ok_json(rep))
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_quang36_laucherrust_bridge_RustBridge_nativeInstallFullPackAndShader(
+    mut env: JNIEnv,
+    _class: JClass,
+    data_dir: JString,
+    instance_id: JString,
+    mc_version: JString,
+    shader_slug: JString,
+    callback: JObject,
+) -> jstring {
+    guarded_json(&mut env, |env| {
+        let dir = get_str(env, &data_dir)?;
+        let inst = get_str(env, &instance_id)?;
+        let mc = get_str(env, &mc_version)?;
+        let shader = get_str(env, &shader_slug)?;
+        let notifier = make_progress_notifier(env, callback, "full_pack")?;
+        let client = build_http_client().map_err(|e| e.to_string())?;
+        let inst_opt = if inst.trim().is_empty() {
+            None
+        } else {
+            Some(inst.as_str())
+        };
+        let out = runtime()
+            .block_on(install_full_perf_and_shader_pack(
+                &client,
+                Path::new(&dir),
+                inst_opt,
+                &mc,
+                &shader,
+                notifier,
+            ))
+            .map_err(|e| e.to_string())?;
+        Ok(ok_json(out))
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_quang36_laucherrust_bridge_RustBridge_nativeInstallOpenJdkArm64(
+    mut env: JNIEnv,
+    _class: JClass,
+    data_dir: JString,
+    jre_kind: JString,
+    callback: JObject,
+) -> jstring {
+    guarded_json(&mut env, |env| {
+        let dir = get_str(env, &data_dir)?;
+        let kind = get_str(env, &jre_kind)?;
+        let notifier = make_progress_notifier(env, callback, "runtime")?;
+        let client = build_http_client().map_err(|e| e.to_string())?;
+        let rep = runtime()
+            .block_on(install_openjdk_arm64(&client, Path::new(&dir), &kind, notifier))
+            .map_err(|e| e.to_string())?;
+        Ok(ok_json(rep))
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_quang36_laucherrust_bridge_RustBridge_nativeImportRuntimeArchive(
+    mut env: JNIEnv,
+    _class: JClass,
+    data_dir: JString,
+    archive_path: JString,
+) -> jstring {
+    guarded_json(&mut env, |env| {
+        let dir = get_str(env, &data_dir)?;
+        let arch = get_str(env, &archive_path)?;
+        let rep = import_runtime_archive(Path::new(&arch), Path::new(&dir))
+            .map_err(|e| e.to_string())?;
+        Ok(ok_json(rep))
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_quang36_laucherrust_bridge_RustBridge_nativeListInstancePacks(
+    mut env: JNIEnv,
+    _class: JClass,
+    data_dir: JString,
+    instance_id: JString,
+    subdir: JString,
+) -> jstring {
+    guarded_json(&mut env, |env| {
+        let dir = get_str(env, &data_dir)?;
+        let inst = get_str(env, &instance_id)?;
+        let sub = get_str(env, &subdir)?;
+        let mgr = InstanceManager::new(dir);
+        let packs = mgr.list_packs(&inst, &sub).map_err(|e| e.to_string())?;
+        Ok(ok_json(packs))
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_quang36_laucherrust_bridge_RustBridge_nativeDeleteInstancePack(
+    mut env: JNIEnv,
+    _class: JClass,
+    data_dir: JString,
+    instance_id: JString,
+    subdir: JString,
+    filename: JString,
+) -> jstring {
+    guarded_json(&mut env, |env| {
+        let dir = get_str(env, &data_dir)?;
+        let inst = get_str(env, &instance_id)?;
+        let sub = get_str(env, &subdir)?;
+        let file = get_str(env, &filename)?;
+        let mgr = InstanceManager::new(dir);
+        mgr.delete_pack(&inst, &sub, &file)
+            .map_err(|e| e.to_string())?;
+        Ok(ok_json(serde_json::json!({ "deleted": file })))
     })
 }

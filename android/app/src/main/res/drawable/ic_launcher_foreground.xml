@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer Rust/Cyber Hexagon Frame -->
+    <path
+        android:fillColor="#1E293B"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="2.5"
+        android:pathData="M54,20 L82,36 L82,72 L54,88 L26,72 L26,36 Z" />
+
+    <!-- Isometric Cube Top Face (Bright Emerald) -->
+    <path
+        android:fillColor="#34D399"
+        android:pathData="M54,30 L74,41 L54,52 L34,41 Z" />
+
+    <!-- Isometric Cube Left Face (Emerald Primary) -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M34,41 L54,52 L54,76 L34,65 Z" />
+
+    <!-- Isometric Cube Right Face (Deep Emerald) -->
+    <path
+        android:fillColor="#059669"
+        android:pathData="M74,41 L54,52 L54,76 L74,65 Z" />
+
+    <!-- Rust Orange/Amber Core Accent Bar -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M48,58 L60,52 L60,57 L48,63 Z" />
+
+    <!-- Cyan Corner Sparks -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M54,23 L57,26 L54,29 L51,26 Z" />
+</vector>

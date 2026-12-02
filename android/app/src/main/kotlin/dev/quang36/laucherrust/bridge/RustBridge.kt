@@ -94,6 +94,45 @@ object RustBridge {
         accessToken: String
     ): String
 
+    external fun nativeInstallFabric(
+        dataDir: String,
+        mcVersion: String,
+        loaderVersion: String,
+        callback: ProgressCallback
+    ): String
+
+    external fun nativeInstallFullPackAndShader(
+        dataDir: String,
+        instanceId: String,
+        mcVersion: String,
+        shaderSlug: String,
+        callback: ProgressCallback
+    ): String
+
+    external fun nativeInstallOpenJdkArm64(
+        dataDir: String,
+        jreKind: String,
+        callback: ProgressCallback
+    ): String
+
+    external fun nativeImportRuntimeArchive(
+        dataDir: String,
+        archivePath: String
+    ): String
+
+    external fun nativeListInstancePacks(
+        dataDir: String,
+        instanceId: String,
+        subdir: String
+    ): String
+
+    external fun nativeDeleteInstancePack(
+        dataDir: String,
+        instanceId: String,
+        subdir: String,
+        filename: String
+    ): String
+
     inline fun <reified T> unwrap(rawJson: String): Result<T> {
         return try {
             val env = json.decodeFromString<RustEnvelope<T>>(rawJson)

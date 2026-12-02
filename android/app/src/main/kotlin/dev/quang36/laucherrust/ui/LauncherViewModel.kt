@@ -3,22 +3,24 @@ package dev.quang36.laucherrust.ui
 import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import android.opengl.EGL14
 import android.opengl.EGLConfig
-import android.opengl.EGLContext
-import android.opengl.EGLSurface
 import android.opengl.GLES20
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.quang36.laucherrust.bridge.AccountProfileDto
+import dev.quang36.laucherrust.bridge.FabricInstallReportDto
 import dev.quang36.laucherrust.bridge.InstanceConfigDto
 import dev.quang36.laucherrust.bridge.LaunchSpecDto
 import dev.quang36.laucherrust.bridge.ModEntryDto
 import dev.quang36.laucherrust.bridge.ModrinthHitDto
 import dev.quang36.laucherrust.bridge.ModrinthSearchResponseDto
 import dev.quang36.laucherrust.bridge.OptimizationProfileDto
+import dev.quang36.laucherrust.bridge.ProjectInstallOutcomeDto
 import dev.quang36.laucherrust.bridge.RustBridge
+import dev.quang36.laucherrust.bridge.RuntimeInstallReportDto
 import dev.quang36.laucherrust.bridge.VersionManifestDto
 import dev.quang36.laucherrust.runtime.RuntimeManager
 import dev.quang36.laucherrust.runtime.RuntimeStatus
@@ -45,6 +47,8 @@ data class LauncherUiState(
     val instances: List<InstanceConfigDto> = emptyList(),
     val selectedInstanceId: String? = null,
     val instanceMods: List<ModEntryDto> = emptyList(),
+    val instanceShaders: List<ModEntryDto> = emptyList(),
+    val instanceResourcePacks: List<ModEntryDto> = emptyList(),
     val modrinthHits: List<ModrinthHitDto> = emptyList(),
     val modrinthLoading: Boolean = false,
     val versions: VersionManifestDto? = null,
@@ -91,6 +95,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun refreshRuntimeStatus() {
+        val status = RuntimeManager.inspectRuntime(dataDirFile)
+        _state.update { it.copy(runtimeStatus = status) }
+    }
+
     fun detectHardwareProfile(presetOverride: String? = null) {
         viewModelScope.launch(Dispatchers.IO) {
             val ctx = getApplication<Application>()
@@ -135,7 +144,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         ?: list.firstOrNull()?.id
                     _state.update { it.copy(instances = list, selectedInstanceId = activeId) }
                     if (activeId != null) {
-                        loadInstanceMods(activeId)
+                        loadInstanceContents(activeId)
+                    } else {
+                        _state.update {
+                            it.copy(
+                                instanceMods = emptyList(),
+                                instanceShaders = emptyList(),
+                                instanceResourcePacks = emptyList()
+                            )
+                        }
                     }
                 }
         }
@@ -143,7 +160,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun selectInstance(id: String) {
         _state.update { it.copy(selectedInstanceId = id) }
-        loadInstanceMods(id)
+        loadInstanceContents(id)
     }
 
     fun createInstance(name: String, mcVersion: String, loader: String, loaderVersion: String) {
@@ -192,42 +209,87 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun installMrpack(instanceId: String, mrpackPath: String) {
+    fun installFabricLoader(mcVersion: String, loaderVersion: String = "") {
         viewModelScope.launch(Dispatchers.IO) {
             _state.update {
-                it.copy(progress = ProgressState(active = true, stage = "modpack", message = "Đang cài modpack..."))
+                it.copy(progress = ProgressState(active = true, stage = "fabric", message = "Đang cài Fabric cho $mcVersion..."))
             }
-            val raw = RustBridge.nativeInstallMrpack(dataDirFile.absolutePath, instanceId, mrpackPath) { stage, done, total, msg ->
+            val raw = RustBridge.nativeInstallFabric(dataDirFile.absolutePath, mcVersion, loaderVersion) { stage, done, total, msg ->
                 _state.update {
                     it.copy(progress = ProgressState(active = true, stage = stage, completed = done, total = total, message = msg))
                 }
             }
-            RustBridge.unwrap<dev.quang36.laucherrust.bridge.MrpackInstallReportDto>(raw)
+            RustBridge.unwrap<FabricInstallReportDto>(raw)
                 .onSuccess { rep ->
                     _state.update {
                         it.copy(
                             progress = ProgressState(active = false),
-                            statusBanner = "Đã cài ${rep.name} (${rep.modsDownloaded} mods, ${rep.loader} ${rep.minecraftVersion})"
+                            statusBanner = "Đã cài Fabric ${rep.loaderVersion} (${rep.librariesCount} thư viện) cho ${rep.minecraftVersion}"
                         )
                     }
-                    loadInstanceMods(instanceId)
                 }
                 .onFailure { err ->
                     _state.update {
-                        it.copy(
-                            progress = ProgressState(active = false),
-                            errorMessage = err.message
-                        )
+                        it.copy(progress = ProgressState(active = false), errorMessage = err.message)
                     }
                 }
         }
     }
 
-    fun loadInstanceMods(instanceId: String) {
+    fun installFullPackAndShader(mcVersion: String, shaderSlug: String) {
+        val targetInstance = _state.value.selectedInstanceId.orEmpty()
         viewModelScope.launch(Dispatchers.IO) {
-            val raw = RustBridge.nativeListInstanceMods(dataDirFile.absolutePath, instanceId)
-            RustBridge.unwrap<List<ModEntryDto>>(raw)
-                .onSuccess { mods -> _state.update { it.copy(instanceMods = mods) } }
+            _state.update {
+                it.copy(progress = ProgressState(active = true, stage = "full_pack", message = "Đang cài Full Pack + Shader..."))
+            }
+            val raw = RustBridge.nativeInstallFullPackAndShader(
+                dataDirFile.absolutePath,
+                targetInstance,
+                mcVersion,
+                shaderSlug
+            ) { stage, done, total, msg ->
+                _state.update {
+                    it.copy(progress = ProgressState(active = true, stage = stage, completed = done, total = total, message = msg))
+                }
+            }
+            RustBridge.unwrap<ProjectInstallOutcomeDto>(raw)
+                .onSuccess { outcome ->
+                    _state.update {
+                        it.copy(
+                            progress = ProgressState(active = false),
+                            selectedInstanceId = outcome.instance.id,
+                            statusBanner = outcome.summary
+                        )
+                    }
+                    refreshInstances()
+                }
+                .onFailure { err ->
+                    _state.update {
+                        it.copy(progress = ProgressState(active = false), errorMessage = err.message)
+                    }
+                }
+        }
+    }
+
+    fun loadInstanceContents(instanceId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val mods = RustBridge.unwrap<List<ModEntryDto>>(
+                RustBridge.nativeListInstanceMods(dataDirFile.absolutePath, instanceId)
+            ).getOrDefault(emptyList())
+            val shaders = RustBridge.unwrap<List<ModEntryDto>>(
+                RustBridge.nativeListInstancePacks(dataDirFile.absolutePath, instanceId, "shaderpacks")
+            ).getOrDefault(emptyList())
+            val packs = RustBridge.unwrap<List<ModEntryDto>>(
+                RustBridge.nativeListInstancePacks(dataDirFile.absolutePath, instanceId, "resourcepacks")
+            ).getOrDefault(emptyList())
+
+            _state.update {
+                it.copy(
+                    instanceMods = mods,
+                    instanceShaders = shaders,
+                    instanceResourcePacks = packs
+                )
+            }
         }
     }
 
@@ -235,7 +297,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             val raw = RustBridge.nativeToggleInstanceMod(dataDirFile.absolutePath, instanceId, filename)
             RustBridge.unwrap<ModEntryDto>(raw)
-                .onSuccess { loadInstanceMods(instanceId) }
+                .onSuccess { loadInstanceContents(instanceId) }
+                .onFailure { err -> _state.update { it.copy(errorMessage = err.message) } }
+        }
+    }
+
+    fun deletePackFile(instanceId: String, subdir: String, filename: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val raw = RustBridge.nativeDeleteInstancePack(dataDirFile.absolutePath, instanceId, subdir, filename)
+            RustBridge.unwrap<kotlinx.serialization.json.JsonObject>(raw)
+                .onSuccess {
+                    _state.update { it.copy(statusBanner = "Đã xóa $filename") }
+                    loadInstanceContents(instanceId)
+                }
                 .onFailure { err -> _state.update { it.copy(errorMessage = err.message) } }
         }
     }
@@ -271,7 +345,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     it.copy(progress = ProgressState(active = true, stage = stage, completed = done, total = total, message = msg))
                 }
             }
-            RustBridge.unwrap<dev.quang36.laucherrust.bridge.ProjectInstallOutcomeDto>(raw)
+            RustBridge.unwrap<ProjectInstallOutcomeDto>(raw)
                 .onSuccess { outcome ->
                     _state.update {
                         it.copy(
@@ -288,6 +362,66 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                             progress = ProgressState(active = false),
                             errorMessage = err.message
                         )
+                    }
+                }
+        }
+    }
+
+    fun installOpenJdkArm64(jreKind: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.update {
+                it.copy(progress = ProgressState(active = true, stage = "runtime", message = "Đang tải OpenJDK $jreKind ARM64..."))
+            }
+            val raw = RustBridge.nativeInstallOpenJdkArm64(dataDirFile.absolutePath, jreKind) { stage, done, total, msg ->
+                _state.update {
+                    it.copy(progress = ProgressState(active = true, stage = stage, completed = done, total = total, message = msg))
+                }
+            }
+            RustBridge.unwrap<RuntimeInstallReportDto>(raw)
+                .onSuccess { rep ->
+                    refreshRuntimeStatus()
+                    _state.update {
+                        it.copy(
+                            progress = ProgressState(active = false),
+                            statusBanner = "Đã cài ${rep.kind} (${rep.filesExtracted} files, libjvm=${rep.hasLibjvm})"
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _state.update {
+                        it.copy(progress = ProgressState(active = false), errorMessage = err.message)
+                    }
+                }
+        }
+    }
+
+    fun importRuntimeUri(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.update {
+                it.copy(progress = ProgressState(active = true, stage = "import", message = "Đang nhập gói runtime..."))
+            }
+            val cacheDir = File(dataDirFile, "cache")
+            val copied = RuntimeManager.copySafUriToCache(getApplication(), uri, cacheDir)
+            if (copied == null) {
+                _state.update {
+                    it.copy(progress = ProgressState(active = false), errorMessage = "Không thể đọc file đã chọn.")
+                }
+                return@launch
+            }
+            val raw = RustBridge.nativeImportRuntimeArchive(dataDirFile.absolutePath, copied.absolutePath)
+            RustBridge.unwrap<RuntimeInstallReportDto>(raw)
+                .onSuccess { rep ->
+                    refreshRuntimeStatus()
+                    _state.update {
+                        it.copy(
+                            progress = ProgressState(active = false),
+                            statusBanner = "Đã nhập ${rep.kind}: ${rep.filesExtracted} files"
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _state.update {
+                        it.copy(progress = ProgressState(active = false), errorMessage = err.message)
                     }
                 }
         }
@@ -359,7 +493,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 display, config, EGL14.EGL_NO_CONTEXT,
                 intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0
             )
-            val surf: EGLSurface = EGL14.eglCreatePbufferSurface(
+            val surf = EGL14.eglCreatePbufferSurface(
                 display, config, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0
             )
             EGL14.eglMakeCurrent(display, surf, surf, ctx)

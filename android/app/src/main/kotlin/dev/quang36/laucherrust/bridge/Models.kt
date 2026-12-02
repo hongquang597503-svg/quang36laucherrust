@@ -147,3 +147,20 @@ data class ProjectInstallOutcomeDto(
     @SerialName("installed_files") val installedFiles: Int,
     val summary: String
 )
+
+@Serializable
+data class FabricInstallReportDto(
+    @SerialName("profile_id") val profileId: String,
+    @SerialName("minecraft_version") val minecraftVersion: String,
+    @SerialName("loader_version") val loaderVersion: String,
+    @SerialName("libraries_count") val librariesCount: Int
+)
+
+@Serializable
+data class RuntimeInstallReportDto(
+    val kind: String,
+    @SerialName("target_dir") val targetDir: String,
+    @SerialName("files_extracted") val filesExtracted: Int,
+    @SerialName("has_libjvm") val hasLibjvm: Boolean,
+    @SerialName("has_native_bridge") val hasNativeBridge: Boolean
+)
