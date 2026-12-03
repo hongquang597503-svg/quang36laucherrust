@@ -43,23 +43,23 @@ fun ControlsOverlay(
     var sprintToggled by remember { mutableStateOf(false) }
     var activeHotbarSlot by remember { mutableStateOf(1) }
 
-    fun sendKey(glfwKey: Int, down: Boolean, label: String) {
+    fun sendKey(glfwKey: Short, down: Boolean, label: String) {
         if (bridgeActive) {
-            CallbackBridge.sendKeyPress(glfwKey, CallbackBridge.getCurrentMods(), down)
+            CallbackBridge.sendKeyPress(glfwKey.toInt(), CallbackBridge.getCurrentMods(), down)
         }
         onInputEvent(if (down) "$label ↓" else "$label ↑")
     }
 
-    fun tapKey(glfwKey: Int, label: String) {
+    fun tapKey(glfwKey: Short, label: String) {
         if (bridgeActive) {
-            CallbackBridge.sendKeyPress(glfwKey)
+            CallbackBridge.sendKeyPress(glfwKey.toInt())
         }
         onInputEvent(label)
     }
 
-    fun sendMouse(button: Int, down: Boolean, label: String) {
+    fun sendMouse(button: Short, down: Boolean, label: String) {
         if (bridgeActive) {
-            CallbackBridge.sendMouseButton(button, down)
+            CallbackBridge.sendMouseButton(button.toInt(), down)
         }
         onInputEvent(if (down) "$label ↓" else "$label ↑")
     }
@@ -86,7 +86,7 @@ fun ControlsOverlay(
                             val sx = (startPos.x / surfaceW) * targetW
                             val sy = (startPos.y / surfaceH) * targetH
                             CallbackBridge.sendCursorPos(sx, sy)
-                            CallbackBridge.sendMouseButton(LwjglGlfwKeycode.GLFW_MOUSE_BUTTON_LEFT, true)
+                            CallbackBridge.sendMouseButton(LwjglGlfwKeycode.GLFW_MOUSE_BUTTON_LEFT.toInt(), true)
                             onInputEvent("CURSOR ${sx.toInt()},${sy.toInt()}")
                         }
 
@@ -96,10 +96,10 @@ fun ControlsOverlay(
                             if (!change.pressed) {
                                 if (bridgeActive) {
                                     if (!grabbing) {
-                                        CallbackBridge.sendMouseButton(LwjglGlfwKeycode.GLFW_MOUSE_BUTTON_LEFT, false)
+                                        CallbackBridge.sendMouseButton(LwjglGlfwKeycode.GLFW_MOUSE_BUTTON_LEFT.toInt(), false)
                                     } else if (movedDistance < 12f) {
-                                        CallbackBridge.sendMouseButton(LwjglGlfwKeycode.GLFW_MOUSE_BUTTON_RIGHT, true)
-                                        CallbackBridge.sendMouseButton(LwjglGlfwKeycode.GLFW_MOUSE_BUTTON_RIGHT, false)
+                                        CallbackBridge.sendMouseButton(LwjglGlfwKeycode.GLFW_MOUSE_BUTTON_RIGHT.toInt(), true)
+                                        CallbackBridge.sendMouseButton(LwjglGlfwKeycode.GLFW_MOUSE_BUTTON_RIGHT.toInt(), false)
                                         onInputEvent("TAP USE")
                                     }
                                 }
@@ -172,9 +172,10 @@ fun ControlsOverlay(
                     ) {
                         sprintToggled = !sprintToggled
                         if (bridgeActive) {
-                            CallbackBridge.setModifiers(LwjglGlfwKeycode.GLFW_KEY_LEFT_CONTROL, sprintToggled)
+                            val ctrlKey = LwjglGlfwKeycode.GLFW_KEY_LEFT_CONTROL.toInt()
+                            CallbackBridge.setModifiers(ctrlKey, sprintToggled)
                             CallbackBridge.sendKeyPress(
-                                LwjglGlfwKeycode.GLFW_KEY_LEFT_CONTROL,
+                                ctrlKey,
                                 CallbackBridge.getCurrentMods(),
                                 sprintToggled
                             )
@@ -196,7 +197,7 @@ fun ControlsOverlay(
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                val hotbarKeys = intArrayOf(
+                val hotbarKeys = shortArrayOf(
                     LwjglGlfwKeycode.GLFW_KEY_1,
                     LwjglGlfwKeycode.GLFW_KEY_2,
                     LwjglGlfwKeycode.GLFW_KEY_3,
@@ -249,9 +250,10 @@ fun ControlsOverlay(
                     ) {
                         sneakToggled = !sneakToggled
                         if (bridgeActive) {
-                            CallbackBridge.setModifiers(LwjglGlfwKeycode.GLFW_KEY_LEFT_SHIFT, sneakToggled)
+                            val shiftKey = LwjglGlfwKeycode.GLFW_KEY_LEFT_SHIFT.toInt()
+                            CallbackBridge.setModifiers(shiftKey, sneakToggled)
                             CallbackBridge.sendKeyPress(
-                                LwjglGlfwKeycode.GLFW_KEY_LEFT_SHIFT,
+                                shiftKey,
                                 CallbackBridge.getCurrentMods(),
                                 sneakToggled
                             )
