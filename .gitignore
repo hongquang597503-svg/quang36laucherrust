@@ -6,6 +6,9 @@
 /android/build/
 /android/app/build/
 /android/app/src/main/jniLibs/
+/android/app/src/main/assets/components/
+/android/app/src/main/assets/resolv.conf
+/android/app/src/main/assets/licenses/
 *.apk
 *.aab
 *.iml

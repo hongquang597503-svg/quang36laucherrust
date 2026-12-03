@@ -52,10 +52,10 @@ fun SettingsScreen(
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Quản lý Runtime ARM64 (Không cần Root)", fontWeight = FontWeight.Bold, color = EmeraldPrimary)
+                    Text("Quản lý Runtime ARM64 (Đã tích hợp Native Bridge)", fontWeight = FontWeight.Bold, color = EmeraldPrimary)
                     Text(
-                        "• OpenJDK ARM64: ${if (state.runtimeStatus.hasJre) "Đã cài sẵn sàng" else "Chưa cài"}\n" +
-                        "• Native Bridge (libpojavexec.so): ${if (state.runtimeStatus.hasNativeBridge) "Đã cài sẵn sàng" else "Chưa nhập"}",
+                        "• OpenJDK ARM64: ${if (state.runtimeStatus.hasJre) "Đã cài sẵn sàng ✓" else "Chưa cài (Tải trực tiếp bên dưới)"}\n" +
+                        "• Native Bridge + Turnip/MobileGlues/GL4ES: ${if (state.runtimeStatus.hasNativeBridge) "Tích hợp sẵn trong APK ✓" else "Chưa có"}",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextPrimary
                     )

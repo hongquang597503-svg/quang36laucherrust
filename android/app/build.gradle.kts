@@ -13,11 +13,21 @@ android {
         applicationId = "dev.quang36.laucherrust"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 5
+        versionName = "1.1.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    System.getenv("ANDROID_NDK_VERSION")?.takeIf { it.isNotBlank() }?.let {
+        ndkVersion = it
+    }
+
+    externalNativeBuild {
+        ndkBuild {
+            path = file("src/main/jni/Android.mk")
         }
     }
 
@@ -47,16 +57,20 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        prefab = true
     }
 
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            pickFirsts += listOf("**/libbytehook.so")
+            excludes += listOf("**/libawt_headless.so")
         }
     }
 }
 
 dependencies {
+    implementation("com.bytedance:bytehook:1.0.9")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

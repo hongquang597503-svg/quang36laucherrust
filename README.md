@@ -1,32 +1,41 @@
-# quang36laucherrust (v1.0.3)
+# quang36laucherrust (v1.1.0)
 
-**quang36laucherrust** là trình khởi chạy (launcher) **Minecraft: Java Edition** mã nguồn mở (**GPL-3.0**) dành cho Android (`arm64-v8a`), xây dựng với **lõi Rust** và **giao diện tối màn ngang (Landscape Dark UI) Jetpack Compose**, hỗ trợ **Full Pack Mod + Shader** và tự động tối ưu theo chip **Qualcomm Snapdragon** & **MediaTek Dimensity**.
+**quang36laucherrust** là trình khởi chạy (launcher) **Minecraft: Java Edition** mã nguồn mở (**GPL-3.0**) dành cho Android (`arm64-v8a`), xây dựng với **lõi Rust** + **Native JVM/LWJGL Bridge (PojavLauncher GPL-3.0 & MobileGlues LGPL-2.1)** và **giao diện tối màn ngang (Landscape Dark UI) Jetpack Compose**, hỗ trợ **Full Pack Mod + Shader** và tự động tối ưu theo chip **Qualcomm Snapdragon** & **MediaTek Dimensity**.
 
-## Tính năng mới ở v1.0.3 & v1.0.2
+## Tính năng mới ở v1.1.0
 
-* **Sửa lỗi tải OpenJDK ARM64 (v1.0.3):** Chuyển sang bản Android ARM64 chuẩn có `libjvm.so` (`jre8` / `jre17` / `jre21` từ `AngelAuraMC/angelauramc-openjdk-build`), hỗ trợ stream trực tiếp xuống đĩa + hiển thị tiến độ MB theo thời gian thực ngay trong màn hình thiết lập.
+* **Tích hợp sẵn Native Bridge & Renderers trong APK (Phương án 1):** Đóng gói trực tiếp mã nguồn C/JNI (`libpojavexec.so`, `libexithook.so`, `liblinkerhook.so`, `libpojavexec_awt.so`, `libawt_xawt.so`), `lwjgl-glfw-classes.jar`, `caciocavallo`, `Turnip + Zink`, `MobileGlues` (`libmobileglues.so`) và `GL4ES`. Người dùng không cần tự tìm hay nhập gói `.zip` bên ngoài nữa — chỉ cần tải OpenJDK ARM64 1 chạm trong app là vào game!
+* **Thực thi JVM trực tiếp trên `SurfaceView`:** Nối `ControlsOverlay` đa điểm chạm (giữ phím `W/A/S/D`, `ATK`, `USE`, `JUMP`, kéo xoay camera / chạm menu qua `CallbackBridge` `@CriticalNative`) trực tiếp xuống LWJGL3 + GLFW, kèm bảng log JVM trực tiếp và màn hình báo lỗi `ExitActivity`.
+* **Sửa lỗi tải OpenJDK ARM64 (v1.0.3+):** Tải trực tiếp bản Android ARM64 chuẩn có `libjvm.so` (`jre8` / `jre17` / `jre21` từ `AngelAuraMC/angelauramc-openjdk-build`), hỗ trợ stream trực tiếp xuống đĩa + hiển thị tiến độ MB theo thời gian thực.
 
 * **Avatar ứng dụng riêng (Adaptive Icon):** Biểu tượng khối lập phương Emerald kết hợp khung Rust/Cyan trên nền Obsidian tối.
 * **Giao diện màn ngang hoàn chỉnh (`sensorLandscape`):** `NavigationRail` bên trái kèm bố cục 2 cột trên mọi màn hình.
 * **1-Chạm Full Pack Mod & Shader:** Cài tự động Fabric Loader (`meta.fabricmc.net`) + bộ mod tối ưu (`Sodium`, `Lithium`, `FerriteCore`, `ImmediatelyFast`, `EntityCulling`, `Iris Shaders`, `ModMenu`, `Fabric API`) + Shader (*Complementary*, *BSL*, *Photon*) trực tiếp từ Modrinth.
 * **Quản lý Instance đầy đủ:** Quản lý riêng từng tab **Mods** (`.jar` bật/tắt), **Shaders** (`shaderpacks/`) và **Resource Packs** (`resourcepacks/`).
-* **Bộ nút bấm điều khiển nâng cấp:** D-Pad `WASD`, `Sprint (CTRL)`, `Sneak (SHIFT toggle)`, `Drop (Q)`, `Swap Hand (F)`, `ATK`, `USE`, `JUMP`, `INV (E)`, `CHAT (T)`, `F3`, `F5`, `TAB`, `MOUSE toggle`, `Hotbar 1–9`, `Ẩn/Hiện HUD` — và đã sửa lỗi đè nút lên hộp thoại khi thiếu runtime.
-* **Tải & Nhập Runtime ngay trong App (không cần Root):** Tải **OpenJDK 17 / 8 ARM64** trực tiếp từ `PojavLauncherTeam/android-openjdk-build-multiarch` (giải nén `.tar.xz` bằng lõi Rust `tar` + `lzma-rs`) hoặc nhập gói `.tar.xz`/`.zip` qua trình chọn file Android (SAF).
+* **Bộ nút bấm điều khiển nâng cấp:** D-Pad `WASD`, `Sprint (CTRL)`, `Sneak (SHIFT toggle)`, `Drop (Q)`, `Swap Hand (F)`, `ATK`, `USE`, `JUMP`, `INV (E)`, `CHAT (T)`, `F3`, `F5`, `TAB`, `MOUSE toggle`, `LOG overlay`, `Hotbar 1–9`, `Ẩn/Hiện HUD`.
+* **Tải & Nhập OpenJDK ngay trong App (không cần Root):** Tải **OpenJDK 8 / 17 / 21 ARM64** có sẵn `libjvm.so` từ `AngelAuraMC/angelauramc-openjdk-build` (giải nén `.tar.xz` bằng lõi Rust `tar` + `lzma-rs`) hoặc nhập gói `.tar.xz`/`.zip` qua SAF.
 
 ## Kiến trúc dự án
 
 ```text
 quang36laucherrust/
-├── LICENSE                        # GNU General Public License v3.0
+├── LICENSE                            # GNU General Public License v3.0
+├── scripts/
+│   └── fetch-pojav-runtime.sh         # Tải renderer, LWJGL3, Caciocavallo & MobileGlues đã ghim commit
 ├── rust/
-│   ├── Cargo.toml                 # Cargo workspace
+│   ├── Cargo.toml                     # Cargo workspace
 │   └── crates/
-│       ├── launcher-core/         # Chip Detect, Mojang, Fabric, Modrinth, CurseForge, Auth, Runtime Pack, Instance
-│       ├── launcher-ffi/          # Thư viện JNI (libquang36_launcher_core.so)
-│       └── launcher-cli/          # CLI test trực tiếp trên Termux/PC (quang36-cli)
-├── android/                       # Ứng dụng Android màn ngang (Kotlin + Jetpack Compose Dark Material 3)
-└── .github/workflows/android-ci.yml # CI tự động clippy, cargo test & build APK arm64-v8a
+│       ├── launcher-core/             # Chip Detect, Mojang, Fabric, Modrinth, CurseForge, Auth, Runtime Pack, Instance
+│       ├── launcher-ffi/              # Thư viện JNI (libquang36_launcher_core.so)
+│       └── launcher-cli/              # CLI test trực tiếp trên Termux/PC (quang36-cli)
+├── android/                           # Ứng dụng Android màn ngang + Native C/JNI Bridge (Android.mk / ndk-build)
+└── .github/workflows/android-ci.yml   # CI tự động clippy, cargo test, ndk-build & build APK arm64-v8a
 ```
+
+## Ghi nhận mã nguồn mở (Credits)
+
+* **PojavLauncherTeam/PojavLauncher** (`GPL-3.0`): Cầu nối JVM/LWJGL3 (`libpojavexec.so`, `libexithook.so`, `liblinkerhook.so`, `libpojavexec_awt.so`), `caciocavallo`, `Turnip`, `OSMesa`, `GL4ES`.
+* **MobileGlues / ZalithLauncher2** (`LGPL-2.1`): Renderer `libmobileglues.so` (GLES3/OpenGL 4.0) cho GPU Mali/Immortalis & Adreno 8xx.
 
 ## Tối ưu riêng cho Snapdragon & Dimensity
 

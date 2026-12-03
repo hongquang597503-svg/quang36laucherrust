@@ -79,7 +79,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 RustBridge.nativeCreateOfflineProfile("Quang36Player")
             ).getOrNull()
 
-            val runtimeStatus = RuntimeManager.inspectRuntime(dataDirFile)
+            val runtimeStatus = RuntimeManager.inspectRuntime(getApplication(), dataDirFile)
 
             _state.update {
                 it.copy(
@@ -96,7 +96,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun refreshRuntimeStatus() {
-        val status = RuntimeManager.inspectRuntime(dataDirFile)
+        val status = RuntimeManager.inspectRuntime(getApplication(), dataDirFile)
         _state.update { it.copy(runtimeStatus = status) }
     }
 

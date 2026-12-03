@@ -56,10 +56,13 @@ jobs:
             echo "Installing $NDK_PKG"
             "$SDKMANAGER" --install "$NDK_PKG"
             NDK_VER=${NDK_PKG#ndk;}
-            echo "ANDROID_NDK_HOME=${SDK_ROOT}/ndk/${NDK_VER}" >> "$GITHUB_ENV"
+            RESOLVED_NDK="${SDK_ROOT}/ndk/${NDK_VER}"
           else
-            echo "Using preinstalled ANDROID_NDK_HOME=${ANDROID_NDK_HOME}"
+            RESOLVED_NDK="${ANDROID_NDK_HOME}"
+            echo "Using preinstalled ANDROID_NDK_HOME=${RESOLVED_NDK}"
           fi
+          echo "ANDROID_NDK_HOME=${RESOLVED_NDK}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_VERSION=$(basename "$RESOLVED_NDK")" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -67,6 +70,11 @@ jobs:
 
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
+
+      - name: Fetch Pojav prebuilt renderers, LWJGL3, Caciocavallo & MobileGlues
+        run: |
+          chmod +x scripts/fetch-pojav-runtime.sh
+          ./scripts/fetch-pojav-runtime.sh
 
       - name: Build Rust JNI library (arm64-v8a)
         working-directory: rust

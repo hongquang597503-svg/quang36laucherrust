@@ -57,6 +57,22 @@ impl RendererBackend {
             Self::SystemVulkanZink => "system_vulkan_zink",
         }
     }
+
+    pub fn pojav_renderer_id(&self) -> &'static str {
+        match self {
+            Self::TurnipZink | Self::SystemVulkanZink => "vulkan_zink",
+            Self::MobileGlues => "opengles3_mobileglues",
+            Self::Gl4es | Self::Angle => "opengles2",
+        }
+    }
+
+    pub fn so_libname(&self) -> &'static str {
+        match self {
+            Self::TurnipZink | Self::SystemVulkanZink => "libOSMesa.so",
+            Self::MobileGlues => "libmobileglues.so",
+            Self::Gl4es | Self::Angle => "libgl4es_114.so",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -171,7 +187,10 @@ pub fn analyze_snapshot(snapshot: HardwareSnapshot) -> OptimizationProfile {
                     "Snapdragon Adreno 8xx: ưu tiên MobileGlues ổn định, hỗ trợ thử nghiệm Turnip.".to_string(),
                     vec![
                         ("MESA_GLSL_CACHE_DISABLE".into(), "false".into()),
-                        ("POJAV_RENDERER".into(), "opengles3".into()),
+                        ("POJAV_RENDERER".into(), "opengles3_mobileglues".into()),
+                        ("POJAVEXEC_EGL".into(), "libmobileglues.so".into()),
+                        ("LIBGL_EGL".into(), "libmobileglues.so".into()),
+                        ("LIBGL_ES".into(), "3".into()),
                     ],
                 )
             } else if adreno_num >= 600 || adreno_num == 0 {
@@ -181,11 +200,14 @@ pub fn analyze_snapshot(snapshot: HardwareSnapshot) -> OptimizationProfile {
                     true,
                     "Snapdragon Adreno: kích hoạt Mesa Turnip Vulkan + Zink để tương thích shader & Sodium tối đa.".to_string(),
                     vec![
+                        ("POJAV_RENDERER".into(), "vulkan_zink".into()),
+                        ("POJAV_LOAD_TURNIP".into(), "1".into()),
                         ("MESA_LOADER_DRIVER_OVERRIDE".into(), "zink".into()),
                         ("GALLIUM_DRIVER".into(), "zink".into()),
                         ("TU_DEBUG".into(), "noconform".into()),
                         ("MESA_GL_VERSION_OVERRIDE".into(), "4.6".into()),
                         ("MESA_GLSL_VERSION_OVERRIDE".into(), "460".into()),
+                        ("LIBGL_ES".into(), "3".into()),
                     ],
                 )
             } else {
@@ -198,7 +220,10 @@ pub fn analyze_snapshot(snapshot: HardwareSnapshot) -> OptimizationProfile {
                     RendererBackend::Angle,
                     false,
                     "Snapdragon Adreno đời cũ: dùng GL4ES nhẹ cho FPS ổn định.".to_string(),
-                    vec![("LIBGL_ES".into(), "3".into())],
+                    vec![
+                        ("POJAV_RENDERER".into(), "opengles2".into()),
+                        ("LIBGL_ES".into(), "3".into()),
+                    ],
                 )
             }
         }
@@ -213,6 +238,10 @@ pub fn analyze_snapshot(snapshot: HardwareSnapshot) -> OptimizationProfile {
                     false,
                     "Dimensity Immortalis GPU: KHÔNG nạp Turnip (chỉ cho Adreno). Dùng MobileGlues tối ưu GLES3 cho Mali/Immortalis, dự phòng System Vulkan + Zink.".to_string(),
                     vec![
+                        ("POJAV_RENDERER".into(), "opengles3_mobileglues".into()),
+                        ("POJAVEXEC_EGL".into(), "libmobileglues.so".into()),
+                        ("LIBGL_EGL".into(), "libmobileglues.so".into()),
+                        ("LIBGL_ES".into(), "3".into()),
                         ("LIBGL_MIPMAP".into(), "3".into()),
                         ("MALI_DISABLE_AFBC".into(), "0".into()),
                     ],
@@ -227,6 +256,9 @@ pub fn analyze_snapshot(snapshot: HardwareSnapshot) -> OptimizationProfile {
                     false,
                     "Dimensity Mali GPU: KHÔNG nạp Turnip. Dùng MobileGlues (hoặc GL4ES dự phòng) với cấu hình giảm overhead shader cho Mali.".to_string(),
                     vec![
+                        ("POJAV_RENDERER".into(), "opengles3_mobileglues".into()),
+                        ("POJAVEXEC_EGL".into(), "libmobileglues.so".into()),
+                        ("LIBGL_EGL".into(), "libmobileglues.so".into()),
                         ("LIBGL_ES".into(), "3".into()),
                         ("LIBGL_NOERROR".into(), "1".into()),
                     ],
@@ -238,7 +270,11 @@ pub fn analyze_snapshot(snapshot: HardwareSnapshot) -> OptimizationProfile {
             RendererBackend::Angle,
             false,
             "Exynos Xclipse (AMD RDNA): dùng System Vulkan + Zink hoặc ANGLE.".to_string(),
-            vec![("GALLIUM_DRIVER".into(), "zink".into())],
+            vec![
+                ("POJAV_RENDERER".into(), "vulkan_zink".into()),
+                ("GALLIUM_DRIVER".into(), "zink".into()),
+                ("LIBGL_ES".into(), "3".into()),
+            ],
         ),
         _ => {
             warnings.push(
@@ -249,13 +285,19 @@ pub fn analyze_snapshot(snapshot: HardwareSnapshot) -> OptimizationProfile {
                 RendererBackend::Gl4es,
                 false,
                 "Cấu hình phổ thông ARM64: dùng MobileGlues, dự phòng GL4ES.".to_string(),
-                vec![("LIBGL_ES".into(), "3".into())],
+                vec![
+                    ("POJAV_RENDERER".into(), "opengles3_mobileglues".into()),
+                    ("POJAVEXEC_EGL".into(), "libmobileglues.so".into()),
+                    ("LIBGL_EGL".into(), "libmobileglues.so".into()),
+                    ("LIBGL_ES".into(), "3".into()),
+                ],
             )
         }
     };
 
     // Common mobile JVM / LWJGL tuning environment hints
     env_vars.push(("POJAV_BIG_CORE_AFFINITY".into(), "1".into()));
+    env_vars.push(("FORCE_VSYNC".into(), "false".into()));
 
     let jvm_flags = build_jvm_flags(recommended_xms_mb, recommended_xmx_mb, gc_threads, conc_gc_threads);
 

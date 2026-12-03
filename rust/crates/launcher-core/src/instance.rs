@@ -323,13 +323,28 @@ impl InstanceManager {
             jvm_args.retain(|arg| !arg.starts_with("-Xmx"));
             jvm_args.push(format!("-Xmx{xmx}M"));
         }
-        jvm_args.push(format!("-Dorg.lwjgl.opengl.libname={}", renderer.id()));
+        jvm_args.push(format!("-Dorg.lwjgl.opengl.libname={}", renderer.so_libname()));
         jvm_args.extend(extra_loader_jvm);
         jvm_args.extend(cfg.extra_jvm_args.clone());
 
         let mut env_vars = BTreeMap::new();
         for (k, v) in &profile.env_vars {
             env_vars.insert(k.clone(), v.clone());
+        }
+        env_vars.insert("POJAV_RENDERER".into(), renderer.pojav_renderer_id().into());
+        env_vars.entry("FORCE_VSYNC".into()).or_insert_with(|| "false".into());
+        env_vars.entry("LIBGL_ES".into()).or_insert_with(|| "3".into());
+        if use_turnip {
+            env_vars.insert("POJAV_LOAD_TURNIP".into(), "1".into());
+        } else {
+            env_vars.remove("POJAV_LOAD_TURNIP");
+        }
+        if renderer == RendererBackend::MobileGlues {
+            env_vars.insert("POJAVEXEC_EGL".into(), "libmobileglues.so".into());
+            env_vars.insert("LIBGL_EGL".into(), "libmobileglues.so".into());
+        } else {
+            env_vars.remove("POJAVEXEC_EGL");
+            env_vars.remove("LIBGL_EGL");
         }
         env_vars.insert("QUANG36_RENDERER".into(), renderer.id().into());
         env_vars.insert(
@@ -445,6 +460,18 @@ mod tests {
         let spec = mgr.build_launch_spec(&inst.id, &profile, &account).unwrap();
         assert!(!spec.use_custom_turnip_driver);
         assert_eq!(spec.env_vars.get("QUANG36_USE_TURNIP").map(String::as_str), Some("0"));
+        assert_eq!(spec.env_vars.get("POJAV_RENDERER").map(String::as_str), Some("opengles3_mobileglues"));
+        assert_eq!(spec.env_vars.get("POJAVEXEC_EGL").map(String::as_str), Some("libmobileglues.so"));
+        assert!(!spec.env_vars.contains_key("POJAV_LOAD_TURNIP"));
+        assert!(spec.jvm_args.iter().any(|a| a == "-Dorg.lwjgl.opengl.libname=libmobileglues.so"));
+
+        let sd_profile = analyze_snapshot(preset_snapshot("snapdragon-8-gen-2").unwrap());
+        let sd_spec = mgr.build_launch_spec(&inst.id, &sd_profile, &account).unwrap();
+        assert!(sd_spec.use_custom_turnip_driver);
+        assert_eq!(sd_spec.env_vars.get("POJAV_RENDERER").map(String::as_str), Some("vulkan_zink"));
+        assert_eq!(sd_spec.env_vars.get("POJAV_LOAD_TURNIP").map(String::as_str), Some("1"));
+        assert!(!sd_spec.env_vars.contains_key("POJAVEXEC_EGL"));
+        assert!(sd_spec.jvm_args.iter().any(|a| a == "-Dorg.lwjgl.opengl.libname=libOSMesa.so"));
 
         let _ = fs::remove_dir_all(&tmp);
     }

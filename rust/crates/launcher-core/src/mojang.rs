@@ -213,10 +213,13 @@ where
         label: format!("client-{}.jar", detail.id),
     });
 
-    // 2. Java libraries compatible with Android ARM64
+    // 2. Java libraries compatible with Android ARM64 (skip desktop org.lwjgl jars handled by Pojav components/lwjgl3)
     let libraries_dir = game_dir.join("libraries");
     for lib in &detail.libraries {
         if !rule_allows_android_arm64(lib.rules.as_deref()) {
+            continue;
+        }
+        if lib.name.starts_with("org.lwjgl:") {
             continue;
         }
         if let Some(artifact) = lib.downloads.as_ref().and_then(|d| d.artifact.as_ref()) {
@@ -277,6 +280,9 @@ pub fn collect_classpath(game_dir: &Path, detail: &VersionDetail) -> Vec<PathBuf
     let libraries_dir = game_dir.join("libraries");
     for lib in &detail.libraries {
         if !rule_allows_android_arm64(lib.rules.as_deref()) {
+            continue;
+        }
+        if lib.name.starts_with("org.lwjgl:") {
             continue;
         }
         let rel = lib
