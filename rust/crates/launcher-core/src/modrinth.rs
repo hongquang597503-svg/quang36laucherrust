@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 use zip::ZipArchive;
 
 const MODRINTH_API_BASE: &str = "https://api.modrinth.com/v2";
@@ -393,9 +394,11 @@ where
         )
         .await?;
 
+        let cb = Arc::new(on_progress);
         let stage_dir = cache_dir.join(format!("stage-{}", req.project_id_or_slug));
         let _ = std::fs::remove_dir_all(&stage_dir);
-        let report = install_mrpack(client, &mrpack_dest, &stage_dir, on_progress).await?;
+        let cb_mrpack = cb.clone();
+        let report = install_mrpack(client, &mrpack_dest, &stage_dir, move |p| cb_mrpack(p)).await?;
 
         let cfg = mgr.create_instance(
             &report.name,
@@ -407,6 +410,38 @@ where
         let _ = std::fs::remove_dir_all(&dst_dir);
         std::fs::rename(&stage_dir, &dst_dir)?;
         mgr.save_instance(&cfg)?;
+
+        let cb_vanilla = cb.clone();
+        cb_vanilla(DownloadProgress {
+            completed: 0,
+            total: 100,
+            current_item: format!("Kiểm tra Minecraft {} gốc...", report.minecraft_version),
+        });
+        let cb_v_inner = cb.clone();
+        crate::mojang::ensure_vanilla_installed(
+            client,
+            &mgr.shared_game_dir(),
+            &report.minecraft_version,
+            move |p| cb_v_inner(p),
+        )
+        .await?;
+
+        if report.loader == "fabric" {
+            let cb_fab = cb.clone();
+            let _ = crate::fabric::install_fabric_profile(
+                client,
+                &mgr.shared_game_dir(),
+                &report.minecraft_version,
+                if report.loader_version.is_empty() {
+                    None
+                } else {
+                    Some(report.loader_version.as_str())
+                },
+                move |p| cb_fab(p),
+            )
+            .await?;
+        }
+
         let cfg = mgr.load_instance(&cfg.id)?;
 
         return Ok(ProjectInstallOutcome {
@@ -469,9 +504,25 @@ where
         mgr.create_instance(&format!("Full Pack + Shader {mc_version}"), mc_version, "fabric", "")?
     };
 
-    on_progress(DownloadProgress {
+    let cb = Arc::new(on_progress);
+    cb(DownloadProgress {
         completed: 1,
-        total: 10,
+        total: 12,
+        current_item: format!("Tải Minecraft {} gốc (JAR & Assets)...", cfg.minecraft_version),
+    });
+
+    let cb_vanilla = cb.clone();
+    crate::mojang::ensure_vanilla_installed(
+        client,
+        &mgr.shared_game_dir(),
+        &cfg.minecraft_version,
+        move |p| cb_vanilla(p),
+    )
+    .await?;
+
+    cb(DownloadProgress {
+        completed: 2,
+        total: 12,
         current_item: format!("Cài Fabric Loader cho {}...", cfg.minecraft_version),
     });
 
@@ -503,12 +554,12 @@ where
         "modmenu",
     ];
 
-    let total_steps = perf_mods.len() + 2;
+    let total_steps = perf_mods.len() + 3;
     let mut installed = 0usize;
 
     for (idx, slug) in perf_mods.iter().enumerate() {
-        on_progress(DownloadProgress {
-            completed: idx + 2,
+        cb(DownloadProgress {
+            completed: idx + 3,
             total: total_steps,
             current_item: format!("Cài mod {slug}..."),
         });
@@ -533,7 +584,7 @@ where
     }
 
     if !shader_slug.trim().is_empty() {
-        on_progress(DownloadProgress {
+        cb(DownloadProgress {
             completed: total_steps,
             total: total_steps,
             current_item: format!("Cài shader {shader_slug}..."),

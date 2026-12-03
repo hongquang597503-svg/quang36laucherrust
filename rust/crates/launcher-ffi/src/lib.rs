@@ -10,7 +10,7 @@ use launcher_core::modrinth::{
     install_full_perf_and_shader_pack, install_modrinth_project, install_mrpack, search_projects,
     ModrinthInstallRequest,
 };
-use launcher_core::mojang::{fetch_version_manifest, install_vanilla_version};
+use launcher_core::mojang::{ensure_vanilla_installed, fetch_version_manifest, install_vanilla_version};
 use launcher_core::runtime_pack::{import_runtime_archive, install_openjdk_arm64};
 use serde::Serialize;
 use std::path::Path;
@@ -485,7 +485,7 @@ pub extern "system" fn Java_dev_quang36_laucherrust_bridge_RustBridge_nativeInst
         let dir = get_str(env, &data_dir)?;
         let mc = get_str(env, &mc_version)?;
         let ldr = get_str(env, &loader_version)?;
-        let notifier = make_progress_notifier(env, callback, "fabric")?;
+        let notifier = Arc::new(make_progress_notifier(env, callback, "fabric")?);
         let client = build_http_client().map_err(|e| e.to_string())?;
         let mgr = InstanceManager::new(dir);
         let ldr_opt = if ldr.trim().is_empty() {
@@ -493,14 +493,13 @@ pub extern "system" fn Java_dev_quang36_laucherrust_bridge_RustBridge_nativeInst
         } else {
             Some(ldr.as_str())
         };
+        let n_vanilla = notifier.clone();
+        let n_fabric = notifier.clone();
         let rep = runtime()
-            .block_on(install_fabric_profile(
-                &client,
-                &mgr.shared_game_dir(),
-                &mc,
-                ldr_opt,
-                notifier,
-            ))
+            .block_on(async {
+                ensure_vanilla_installed(&client, &mgr.shared_game_dir(), &mc, move |p| n_vanilla(p)).await?;
+                install_fabric_profile(&client, &mgr.shared_game_dir(), &mc, ldr_opt, move |p| n_fabric(p)).await
+            })
             .map_err(|e| e.to_string())?;
         Ok(ok_json(rep))
     })

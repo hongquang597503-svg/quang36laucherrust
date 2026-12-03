@@ -1,10 +1,14 @@
-# quang36laucherrust (v1.1.0)
+# quang36laucherrust (v2.0.0)
 
 **quang36laucherrust** là trình khởi chạy (launcher) **Minecraft: Java Edition** mã nguồn mở (**GPL-3.0**) dành cho Android (`arm64-v8a`), xây dựng với **lõi Rust** + **Native JVM/LWJGL Bridge (PojavLauncher GPL-3.0 & MobileGlues LGPL-2.1)** và **giao diện tối màn ngang (Landscape Dark UI) Jetpack Compose**, hỗ trợ **Full Pack Mod + Shader** và tự động tối ưu theo chip **Qualcomm Snapdragon** & **MediaTek Dimensity**.
 
-## Tính năng mới ở v1.1.0
+## Tính năng mới ở v2.0.0
 
-* **Tích hợp sẵn Native Bridge & Renderers trong APK (Phương án 1):** Đóng gói trực tiếp mã nguồn C/JNI (`libpojavexec.so`, `libexithook.so`, `liblinkerhook.so`, `libpojavexec_awt.so`, `libawt_xawt.so`), `lwjgl-glfw-classes.jar`, `caciocavallo`, `Turnip + Zink`, `MobileGlues` (`libmobileglues.so`) và `GL4ES`. Người dùng không cần tự tìm hay nhập gói `.zip` bên ngoài nữa — chỉ cần tải OpenJDK ARM64 1 chạm trong app là vào game!
+* **Khắc phục triệt để lỗi văng ngay khi bấm CHƠI:**
+  * Tự động tải sẵn **Minecraft Vanilla JAR + Libraries + Assets** trong gói **1-Chạm Full Pack + Shader**, cài **Fabric Loader** và **Modpack `.mrpack`** (tránh lỗi thiếu `client.jar` làm JVM thoát `exit(1)`).
+  * Kiểm tra trước phiên bản Java (`JRE 8 / 17 / 21`) & file Minecraft gốc ngay trong màn hình khởi chạy, cho phép tải bù 1 chạm thay vì sập JVM.
+  * Tách `GameLaunchActivity` sang tiến trình `:game` riêng để bảo vệ giao diện Launcher chính, chuẩn hóa UTF-8 ở `stdio_is.c` (tránh CheckJNI abort), bỏ `PROT_WRITE | PROT_EXEC` ở `nsbypass.c` cho Android 14–16 / W^X, hỗ trợ `--add-opens=java.base/java.lang=ALL-UNNAMED` và chờ `surfaceChanged` có kích thước hợp lệ trước khi khởi tạo GL/Vulkan.
+* **Tích hợp sẵn Native Bridge & Renderers trong APK:** Đóng gói trực tiếp mã nguồn C/JNI (`libpojavexec.so`, `libexithook.so`, `liblinkerhook.so`, `libpojavexec_awt.so`, `libawt_xawt.so`), `lwjgl-glfw-classes.jar`, `caciocavallo`, `Turnip + Zink`, `MobileGlues` (`libmobileglues.so`) và `GL4ES`. Người dùng không cần tự tìm hay nhập gói `.zip` bên ngoài nữa — chỉ cần tải OpenJDK ARM64 1 chạm trong app là vào game!
 * **Thực thi JVM trực tiếp trên `SurfaceView`:** Nối `ControlsOverlay` đa điểm chạm (giữ phím `W/A/S/D`, `ATK`, `USE`, `JUMP`, kéo xoay camera / chạm menu qua `CallbackBridge` `@CriticalNative`) trực tiếp xuống LWJGL3 + GLFW, kèm bảng log JVM trực tiếp và màn hình báo lỗi `ExitActivity`.
 * **Sửa lỗi tải OpenJDK ARM64 (v1.0.3+):** Tải trực tiếp bản Android ARM64 chuẩn có `libjvm.so` (`jre8` / `jre17` / `jre21` từ `AngelAuraMC/angelauramc-openjdk-build`), hỗ trợ stream trực tiếp xuống đĩa + hiển thị tiến độ MB theo thời gian thực.
 

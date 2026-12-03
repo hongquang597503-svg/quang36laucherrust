@@ -183,6 +183,7 @@ public class JREUtils {
                     "--add-exports=java.desktop/sun.font=ALL-UNNAMED",
                     "--add-exports=java.base/sun.security.action=ALL-UNNAMED",
                     "--add-opens=java.base/java.util=ALL-UNNAMED",
+                    "--add-opens=java.base/java.lang=ALL-UNNAMED",
                     "--add-opens=java.desktop/java.awt=ALL-UNNAMED",
                     "--add-opens=java.desktop/sun.font=ALL-UNNAMED",
                     "--add-opens=java.desktop/sun.java2d=ALL-UNNAMED",
@@ -213,6 +214,7 @@ public class JREUtils {
             case "vulkan_zink":
                 return "vulkan_zink";
             case "mobileglues":
+            case "mobile_glues":
             case "opengles3_mobileglues":
                 return "opengles3_mobileglues";
             case "gl4es":
@@ -350,6 +352,7 @@ public class JREUtils {
                 "-Djava.home=" + jreHome,
                 "-Djava.io.tmpdir=" + cacheDir.getAbsolutePath(),
                 "-Djna.boot.library.path=" + nativeLibDir,
+                "-Djna.nounpack=true",
                 "-Djava.library.path=" + nativeLibDir,
                 "-Duser.home=" + dataDir.getAbsolutePath(),
                 "-Duser.language=" + System.getProperty("user.language", "en"),
@@ -408,7 +411,7 @@ public class JREUtils {
         }
 
         initJavaRuntime(jreHome, jreLibRel, nativeLibDir);
-        setupExitMethod(context.getApplicationContext());
+        setupExitMethod(context);
         initializeHooks();
         chdir(gameDir.getAbsolutePath());
 

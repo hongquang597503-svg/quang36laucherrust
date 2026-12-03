@@ -201,7 +201,12 @@ fun HomeScreen(
                         AssistChip(onClick = onNavigateSettings, label = { Text(state.account?.username ?: "Quang36Player") })
                         AssistChip(
                             onClick = onNavigateSettings,
-                            label = { Text(if (state.runtimeStatus.hasJre) "OpenJDK: OK" else "Chưa có JRE") }
+                            label = {
+                                val txt = if (state.runtimeStatus.hasJre) {
+                                    if (state.runtimeStatus.jreMajorVersion > 0) "JRE ${state.runtimeStatus.jreMajorVersion}: OK" else "OpenJDK: OK"
+                                } else "Chưa có JRE"
+                                Text(txt)
+                            }
                         )
                         AssistChip(
                             onClick = onNavigateSettings,

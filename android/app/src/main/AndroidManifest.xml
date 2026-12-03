@@ -35,6 +35,7 @@
             android:name=".runtime.GameLaunchActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="false"
+            android:process=":game"
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.Quang36Launcher.Game" />
 

@@ -8,6 +8,7 @@ import java.io.FileOutputStream
 
 data class RuntimeStatus(
     val hasJre: Boolean = false,
+    val jreMajorVersion: Int = 0,
     val hasNativeBridge: Boolean = false,
     val hasComponents: Boolean = false,
     val jrePath: String = "",
@@ -15,6 +16,13 @@ data class RuntimeStatus(
 ) {
     val readyForJvmLaunch: Boolean
         get() = hasJre && hasNativeBridge
+
+    fun matchesRequiredJava(requiredMajor: Int): Boolean {
+        if (!hasJre) return false
+        if (jreMajorVersion <= 0) return true
+        if (requiredMajor <= 8) return jreMajorVersion == 8
+        return jreMajorVersion >= requiredMajor
+    }
 }
 
 object RuntimeManager {
@@ -27,7 +35,7 @@ object RuntimeManager {
     )
 
     /**
-     * Checks whether the ARM64 OpenJDK runtime and bundled/imported Pojav + MobileGlues
+     * Checks whether the ARM64 OpenJDK runtime, major Java version, and bundled/imported Pojav + MobileGlues
      * native libraries are present.
      */
     fun inspectRuntime(context: Context, dataDir: File): RuntimeStatus {
@@ -35,6 +43,8 @@ object RuntimeManager {
         val libJava17 = File(jreDir, "lib/server/libjvm.so")
         val libJava8 = File(jreDir, "lib/aarch64/server/libjvm.so")
         val libArm64 = File(jreDir, "lib/arm64/server/libjvm.so")
+        val hasJre = libJava17.exists() || libJava8.exists() || libArm64.exists()
+        val jreMajor = if (hasJre) detectJreMajorVersion(jreDir, libJava8.exists()) else 0
 
         val apkNativeDir = File(context.applicationInfo.nativeLibraryDir)
         val bundledBridge = File(apkNativeDir, "libpojavexec.so")
@@ -47,12 +57,30 @@ object RuntimeManager {
         val hasComponents = lwjglJar.exists() && cacio17Dir.isDirectory
 
         return RuntimeStatus(
-            hasJre = libJava17.exists() || libJava8.exists() || libArm64.exists(),
+            hasJre = hasJre,
+            jreMajorVersion = jreMajor,
             hasNativeBridge = hasBridge,
             hasComponents = hasComponents,
             jrePath = jreDir.absolutePath,
             nativeBridgePath = bridgePath
         )
+    }
+
+    private fun detectJreMajorVersion(jreDir: File, isLegacyAarch64Layout: Boolean): Int {
+        val releaseFile = File(jreDir, "release")
+        if (releaseFile.isFile) {
+            val content = runCatching { releaseFile.readText() }.getOrDefault("")
+            val line = content.lineSequence().firstOrNull { it.startsWith("JAVA_VERSION=") }
+            if (line != null) {
+                val ver = line.substringAfter('=').trim().trim('"')
+                return when {
+                    ver.startsWith("1.8") -> 8
+                    else -> ver.substringBefore('.').toIntOrNull() ?: 17
+                }
+            }
+        }
+        if (isLegacyAarch64Layout || File(jreDir, "lib/rt.jar").exists()) return 8
+        return if (File(jreDir, "lib/modules").exists()) 17 else 0
     }
 
     /**

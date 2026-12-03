@@ -1,5 +1,7 @@
 package dev.quang36.laucherrust.runtime
 
+import android.app.ActivityManager
+import android.content.Context
 import android.os.Bundle
 import android.util.Log
 import android.view.SurfaceHolder
@@ -58,7 +60,7 @@ class GameLaunchActivity : ComponentActivity() {
         setContent {
             Quang36LauncherTheme {
                 GameViewportScreen(
-                    spec = spec,
+                    initialSpec = spec,
                     dataDir = dataDir,
                     onFinish = { finish() }
                 )
@@ -67,15 +69,30 @@ class GameLaunchActivity : ComponentActivity() {
     }
 }
 
+private fun extractGameArg(spec: LaunchSpecDto?, flag: String): String {
+    if (spec == null) return ""
+    val idx = spec.gameArgs.indexOf(flag)
+    return if (idx >= 0 && idx + 1 < spec.gameArgs.size) spec.gameArgs[idx + 1] else ""
+}
+
+private fun hasMinecraftClientJar(spec: LaunchSpecDto?): Boolean {
+    if (spec == null) return false
+    return spec.classpath.any { path ->
+        val norm = path.replace('\\', '/')
+        File(path).isFile && norm.contains("/versions/") && !norm.contains("/libraries/")
+    }
+}
+
 @Composable
 private fun GameViewportScreen(
-    spec: LaunchSpecDto?,
+    initialSpec: LaunchSpecDto?,
     dataDir: File,
     onFinish: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    var currentSpec by remember { mutableStateOf(initialSpec) }
     var runtimeStatus by remember { mutableStateOf(RuntimeManager.inspectRuntime(context, dataDir)) }
     var componentsReady by remember { mutableStateOf(runtimeStatus.hasComponents) }
     var previewControls by remember { mutableStateOf(false) }
@@ -89,6 +106,14 @@ private fun GameViewportScreen(
     var showLogPanel by remember { mutableStateOf(true) }
     val logLines = remember { mutableStateListOf<String>() }
 
+    val mcVersion = remember(currentSpec) { extractGameArg(currentSpec, "--version") }
+    val clientJarPresent = remember(currentSpec, isBusy, runtimeStatus) { hasMinecraftClientJar(currentSpec) }
+    val javaVersionOk = remember(currentSpec, runtimeStatus) {
+        val req = currentSpec?.javaMajorVersion ?: 17
+        runtimeStatus.matchesRequiredJava(req)
+    }
+    val readyToBootJvm = currentSpec != null && runtimeStatus.readyForJvmLaunch && javaVersionOk && componentsReady && clientJarPresent
+
     fun appendUiLog(line: String) {
         scope.launch(Dispatchers.Main) {
             if (line.isBlank()) return@launch
@@ -101,6 +126,7 @@ private fun GameViewportScreen(
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
+            RustBridge.nativeInit(dataDir.absolutePath)
             val ok = RuntimeManager.ensureBundledComponents(context, dataDir)
             val refreshed = RuntimeManager.inspectRuntime(context, dataDir)
             withContext(Dispatchers.Main) {
@@ -114,7 +140,7 @@ private fun GameViewportScreen(
     }
 
     fun recommendedJreKind(): String {
-        val major = spec?.javaMajorVersion ?: 17
+        val major = currentSpec?.javaMajorVersion ?: 21
         return when {
             major <= 8 -> "jre8"
             major >= 21 -> "jre21"
@@ -148,18 +174,67 @@ private fun GameViewportScreen(
         }
     }
 
-    fun maybeStartJvm(width: Int, height: Int) {
-        if (!runtimeStatus.readyForJvmLaunch || !componentsReady || spec == null) return
-        val existingJars = spec.classpath.count { File(it).exists() }
-        if (existingJars == 0) {
-            appendUiLog("Chưa tìm thấy file .jar của Minecraft trong instance '${spec.instanceId}'.")
-            appendUiLog("Hãy quay lại Launcher -> Tab Modpack/Instance để tải Vanilla/Fabric hoặc Full Pack trước!")
-            showLogPanel = true
-            return
+    fun downloadMissingVanillaAndRefreshSpec() {
+        val s = currentSpec ?: return
+        if (isBusy || mcVersion.isBlank()) return
+        isBusy = true
+        progressRatio = 0f
+        busyMessage = "Đang tải Minecraft $mcVersion gốc (Client JAR, Libraries & Assets)..."
+        scope.launch(Dispatchers.IO) {
+            val raw = RustBridge.nativeInstallVanillaVersion(dataDir.absolutePath, mcVersion) { _, done, total, msg ->
+                scope.launch(Dispatchers.Main) {
+                    progressRatio = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+                    busyMessage = msg
+                }
+            }
+            val res = RustBridge.unwrap<kotlinx.serialization.json.JsonObject>(raw)
+            if (res.isSuccess) {
+                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                val mem = ActivityManager.MemoryInfo()
+                am.getMemoryInfo(mem)
+                val ramMb = mem.totalMem / (1024L * 1024L)
+                val cores = Runtime.getRuntime().availableProcessors()
+                val username = extractGameArg(s, "--username").ifEmpty { "Quang36Player" }
+                val uuid = extractGameArg(s, "--uuid").ifEmpty { "00000000000000000000000000000000" }
+                val token = extractGameArg(s, "--accessToken").ifEmpty { "0" }
+                val rebuiltRaw = RustBridge.nativeBuildLaunchSpec(
+                    dataDir.absolutePath,
+                    s.instanceId,
+                    "",
+                    "",
+                    "",
+                    ramMb,
+                    cores,
+                    username,
+                    uuid,
+                    token
+                )
+                val rebuilt = RustBridge.unwrap<LaunchSpecDto>(rebuiltRaw)
+                withContext(Dispatchers.Main) {
+                    rebuilt.onSuccess { currentSpec = it }
+                    isBusy = false
+                    progressRatio = 1f
+                    busyMessage = rebuilt.fold(
+                        onSuccess = { "Đã tải xong Minecraft $mcVersion! Đang khởi chạy..." },
+                        onFailure = { "Lỗi dựng cấu hình: ${it.message}" }
+                    )
+                }
+            } else {
+                withContext(Dispatchers.Main) {
+                    isBusy = false
+                    busyMessage = "Lỗi tải Minecraft $mcVersion: ${res.exceptionOrNull()?.message}"
+                }
+            }
         }
+    }
+
+    fun maybeStartJvm(width: Int, height: Int) {
+        val spec = currentSpec ?: return
+        if (!readyToBootJvm) return
         if (!jvmLaunched.compareAndSet(false, true)) return
         jvmRunningState = true
-        appendUiLog("Đang khởi chạy JVM (${spec.renderer}, Java ${spec.javaMajorVersion}, ${existingJars} libs)...")
+        val existingJars = spec.classpath.count { File(it).isFile }
+        appendUiLog("Đang khởi chạy JVM (${spec.renderer}, Java ${spec.javaMajorVersion}, $existingJars libs)...")
 
         Thread({
             try {
@@ -219,31 +294,25 @@ private fun GameViewportScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        if (runtimeStatus.readyForJvmLaunch && componentsReady && spec != null) {
+        if (readyToBootJvm) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
                     SurfaceView(ctx).apply {
                         holder.addCallback(object : SurfaceHolder.Callback {
                             override fun surfaceCreated(holder: SurfaceHolder) {
-                                val w = width.coerceAtLeast(854)
-                                val h = height.coerceAtLeast(480)
-                                CallbackBridge.physicalWidth = w
-                                CallbackBridge.physicalHeight = h
-                                CallbackBridge.windowWidth = w
-                                CallbackBridge.windowHeight = h
-                                runCatching { JREUtils.setupBridgeWindow(holder.surface) }
-                                maybeStartJvm(w, h)
+                                // Wait until surfaceChanged provides valid laid-out dimensions
                             }
 
                             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                                val w = width.coerceAtLeast(640)
-                                val h = height.coerceAtLeast(360)
-                                CallbackBridge.physicalWidth = w
-                                CallbackBridge.physicalHeight = h
-                                CallbackBridge.windowWidth = w
-                                CallbackBridge.windowHeight = h
-                                runCatching { CallbackBridge.sendUpdateWindowSize(w, h) }
+                                if (width <= 0 || height <= 0) return
+                                CallbackBridge.physicalWidth = width
+                                CallbackBridge.physicalHeight = height
+                                CallbackBridge.windowWidth = width
+                                CallbackBridge.windowHeight = height
+                                runCatching { JREUtils.setupBridgeWindow(holder.surface) }
+                                runCatching { CallbackBridge.sendUpdateWindowSize(width, height) }
+                                maybeStartJvm(width, height)
                             }
 
                             override fun surfaceDestroyed(holder: SurfaceHolder) {
@@ -257,7 +326,7 @@ private fun GameViewportScreen(
             )
         }
 
-        if (!runtimeStatus.readyForJvmLaunch && !previewControls) {
+        if (!readyToBootJvm && !previewControls) {
             Surface(
                 color = SurfaceDark.copy(alpha = 0.96f),
                 shape = RoundedCornerShape(18.dp),
@@ -277,19 +346,26 @@ private fun GameViewportScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            "Native Bridge & Renderer Đã Tích Hợp — Chỉ Cần OpenJDK",
+                            "Kiểm tra trước khi khởi chạy (v2.0.0)",
                             color = EmeraldPrimary,
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.titleMedium
                         )
+                        val jreDesc = when {
+                            !runtimeStatus.hasJre -> "Chưa cài (Cần ${recommendedJreKind().uppercase()})"
+                            !javaVersionOk -> "Đã cài JRE ${runtimeStatus.jreMajorVersion}, nhưng instance cần Java ${currentSpec?.javaMajorVersion ?: 21}!"
+                            else -> "Đã cài JRE ${runtimeStatus.jreMajorVersion} ✓"
+                        }
+                        val mcDesc = if (clientJarPresent) "Có sẵn ✓" else "Chưa tải Minecraft $mcVersion gốc!"
                         Text(
-                            "• Native Bridge + Turnip + MobileGlues + GL4ES: ${if (runtimeStatus.hasNativeBridge) "Có sẵn trong APK ✓" else "Thiếu"}\n" +
+                            "• Native Bridge + Turnip/MobileGlues/GL4ES: ${if (runtimeStatus.hasNativeBridge) "Có sẵn trong APK ✓" else "Thiếu"}\n" +
                             "• LWJGL3 + Caciocavallo: ${if (componentsReady) "Sẵn sàng ✓" else "Đang giải nén..."}\n" +
-                            "• OpenJDK ARM64 (libjvm.so): ${if (runtimeStatus.hasJre) "Đã cài ✓" else "Chưa cài (cần tải ${recommendedJreKind().uppercase()})"}",
+                            "• OpenJDK ARM64: $jreDesc\n" +
+                            "• Minecraft Client JAR: $mcDesc",
                             color = TextPrimary,
                             style = MaterialTheme.typography.bodySmall
                         )
-                        if (spec != null) {
+                        currentSpec?.let { spec ->
                             Text(
                                 "Renderer: ${spec.renderer} (Turnip=${spec.useCustomTurnipDriver}) | Java ${spec.javaMajorVersion}\n" +
                                 "MainClass: ${spec.mainClass}\n" +
@@ -305,7 +381,7 @@ private fun GameViewportScreen(
                         modifier = Modifier.weight(0.95f).fillMaxHeight().verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Tải OpenJDK ARM64 trực tiếp (Không cần tìm bên ngoài)", fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                        Text("Khắc phục & Cài đặt 1-Chạm", fontWeight = FontWeight.SemiBold, color = TextPrimary)
 
                         if (isBusy || busyMessage != null) {
                             Card(
@@ -325,6 +401,17 @@ private fun GameViewportScreen(
                                         )
                                     }
                                 }
+                            }
+                        }
+
+                        if (!clientJarPresent && mcVersion.isNotBlank()) {
+                            Button(
+                                onClick = { downloadMissingVanillaAndRefreshSpec() },
+                                enabled = !isBusy,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = SnapdragonAmber, contentColor = ObsidianBg)
+                            ) {
+                                Text("Tải nốt Minecraft $mcVersion gốc + Assets", fontWeight = FontWeight.Bold)
                             }
                         }
 
@@ -386,7 +473,7 @@ private fun GameViewportScreen(
                 onToggleLogPanel = { showLogPanel = !showLogPanel },
                 onInputEvent = { lastInput = it },
                 onFinishActivity = {
-                    if (previewControls && !runtimeStatus.readyForJvmLaunch) {
+                    if (previewControls && !readyToBootJvm) {
                         previewControls = false
                     } else {
                         onFinish()

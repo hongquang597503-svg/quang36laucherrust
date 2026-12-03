@@ -53,8 +53,14 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Quản lý Runtime ARM64 (Đã tích hợp Native Bridge)", fontWeight = FontWeight.Bold, color = EmeraldPrimary)
+                    val jreLabel = if (state.runtimeStatus.hasJre) {
+                        val verText = if (state.runtimeStatus.jreMajorVersion > 0) "JRE ${state.runtimeStatus.jreMajorVersion}" else "JRE ARM64"
+                        "Đã cài ($verText) ✓"
+                    } else {
+                        "Chưa cài (Tải trực tiếp bên dưới)"
+                    }
                     Text(
-                        "• OpenJDK ARM64: ${if (state.runtimeStatus.hasJre) "Đã cài sẵn sàng ✓" else "Chưa cài (Tải trực tiếp bên dưới)"}\n" +
+                        "• OpenJDK ARM64: $jreLabel\n" +
                         "• Native Bridge + Turnip/MobileGlues/GL4ES: ${if (state.runtimeStatus.hasNativeBridge) "Tích hợp sẵn trong APK ✓" else "Chưa có"}",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextPrimary

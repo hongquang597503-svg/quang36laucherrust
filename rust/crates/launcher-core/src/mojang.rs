@@ -185,6 +185,26 @@ pub fn rule_allows_android_arm64(rules: Option<&[MojangRule]>) -> bool {
     allowed
 }
 
+/// Ensures the Vanilla client JAR and version JSON are installed in `game_dir`.
+pub async fn ensure_vanilla_installed<F>(
+    client: &Client,
+    game_dir: &Path,
+    version_id: &str,
+    on_progress: F,
+) -> Result<()>
+where
+    F: Fn(DownloadProgress) + Send + Sync + 'static,
+{
+    let ver_dir = game_dir.join("versions").join(version_id);
+    let jar_ok = ver_dir.join(format!("{version_id}.jar")).is_file();
+    let json_path = ver_dir.join(format!("{version_id}.json"));
+    if jar_ok && json_path.is_file() {
+        return Ok(());
+    }
+    let _ = install_vanilla_version(client, game_dir, version_id, on_progress).await?;
+    Ok(())
+}
+
 /// Installs a Vanilla Minecraft Java version (version JSON, client JAR, libraries, asset index & objects).
 pub async fn install_vanilla_version<F>(
     client: &Client,

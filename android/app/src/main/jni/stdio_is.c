@@ -37,6 +37,15 @@ static bool recordBuffer(char* buf, ssize_t len) {
     return true;
 }
 
+static void sanitize_modified_utf8(char* buf, ssize_t len) {
+    for (ssize_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)buf[i];
+        if (c == 0 || c >= 0x80) {
+            buf[i] = '?';
+        }
+    }
+}
+
 static void *logger_thread() {
     JNIEnv *env;
     jstring writeString;
@@ -51,6 +60,7 @@ static void *logger_thread() {
         }
         buf[rsize]=0x00;
         if(shouldRecordString && logListener != NULL) {
+            sanitize_modified_utf8(buf, rsize);
             writeString = (*env)->NewStringUTF(env, buf); //send to app without newline
             (*env)->CallVoidMethod(env, logListener, logger_onEventLogged, writeString);
             (*env)->DeleteLocalRef(env, writeString);
@@ -116,6 +126,8 @@ _Noreturn void nominal_exit(int code, bool is_signal) {
         // Exit code 0 is pretty established as "eh it's fine"
         // so only open the GUI if the code is != 0
         (*env)->CallStaticVoidMethod(env, exitTrap_exitClass, exitTrap_staticMethod, exitTrap_ctx, code, is_signal);
+        // Allow ActivityTaskManager to dispatch ExitActivity to the main process before :game terminates
+        usleep(250000);
     }
     // Delete the reference, not gonna need 'em later anyway
     (*env)->DeleteGlobalRef(env, exitTrap_ctx);
